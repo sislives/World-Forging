@@ -1,0 +1,11 @@
+{
+  "appId": "com.worldforge.app",
+  "appName": "世界锻造",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,210 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>世界锻造 WorldForge · 世界观构建平台</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>">
+<link rel="stylesheet" href="style.css?v=1.0.75">
+<script>
+/* 手机端错误显示器：任何 JS 错误直接在屏幕上显示，方便调试 */
+(function(){
+  var errs=[];
+  window.addEventListener('error',function(e){
+    var m=(e.message||'?')+' @'+(e.filename||'').split('/').pop()+':'+e.lineno;
+    errs.push(m);
+    var d=document.getElementById('__mobile_err');
+    if(!d){d=document.createElement('div');d.id='__mobile_err';
+      d.style.cssText='position:fixed;bottom:0;left:0;right:0;max-height:40vh;overflow-y:auto;background:#1a1a2e;color:#ff6b6b;font:11px monospace;padding:8px;z-index:99999;border-top:2px solid #ff6b6b;pointer-events:auto';
+      document.body.appendChild(d);}
+    var p=document.createElement('div');p.textContent='❌ '+m;d.appendChild(p);
+  });
+  window.addEventListener('unhandledrejection',function(e){
+    var m='PROMISE: '+String(e.reason).slice(0,120);
+    var now=Date.now();
+    if(window.__lastRej && now-window.__lastRej<5000){e.preventDefault();return;}
+    window.__lastRej=now;
+    errs.push(m);
+    var d=document.getElementById('__mobile_err');
+    if(!d){d=document.createElement('div');d.id='__mobile_err';
+      d.style.cssText='position:fixed;bottom:0;left:0;right:0;max-height:40vh;overflow-y:auto;background:#1a1a2e;color:#ff6b6b;font:11px monospace;padding:8px;z-index:99999;border-top:2px solid #ff6b6b';
+      document.body.appendChild(d);}
+    var p=document.createElement('div');p.textContent='⚡ '+m;d.appendChild(p);
+  });
+  /* DOM ready 后检查 app 是否加载 */
+  document.addEventListener('DOMContentLoaded',function(){
+    setTimeout(function(){
+      if(typeof WF==='undefined'){
+        var d=document.getElementById('__mobile_err')||document.body;
+        var p=document.createElement('div');
+        p.style.cssText='position:fixed;top:0;left:0;right:0;background:#ff6b6b;color:#fff;padding:12px;font:14px monospace;z-index:99998';
+        p.textContent='❌ WF 未加载——检查 script 标签';
+        document.body.appendChild(p);
+      } else if(typeof WF.app==='undefined'){
+        var d=document.getElementById('__mobile_err')||document.body;
+        var p=document.createElement('div');
+        p.style.cssText='position:fixed;top:0;left:0;right:0;background:#e8a53a;color:#000;padding:12px;font:14px monospace;z-index:99998';
+        p.textContent='⚠️ WF.app 未初始化——app.js 可能加载失败';
+        document.body.appendChild(p);
+      }
+    },3000);
+  });
+})();
+</script>
+<meta name="wf-build" content="202611210934">
+</head>
+<body data-theme="dark">
+
+<button id="nav-toggle" data-action="nav-toggle" title="菜单">☰</button>
+<div id="nav-scrim" data-action="nav-toggle"></div>
+
+<!-- 手机加载屏：JS boot 完成后由 app.js 移除 -->
+<div id="boot-loading" style="position:fixed;inset:0;background:#12131a;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:99999">
+  <div style="font-size:48px;margin-bottom:16px">🌍</div>
+  <div style="color:#e7ecf7;font-size:16px">世界锻造加载中…</div>
+  <div id="boot-err" style="color:#ff6b6b;font-size:12px;margin-top:12px;max-width:80%;text-align:center;display:none;font-family:monospace"></div>
+</div>
+<script>
+/* 手机端加载超时保护：15 秒后检测真实启动状态 */
+setTimeout(function(){
+  var bl=document.getElementById('boot-loading');
+  if(!bl) return; /* 已移除 = 启动成功 */
+  /* 应用其实已启动（只是慢）：立即移除加载屏 */
+  if(window.__wfBooted){ bl.remove(); return; }
+  var err=document.getElementById('boot-err');
+  var msg;
+  if(window.__wfBootError){
+    msg='初始化失败: '+window.__wfBootError;
+  }else if(!window.indexedDB){
+    msg='此 WebView 不支持 IndexedDB，无法运行';
+  }else if(window.WF && WF.db){
+    msg='数据库打开超时——可能有另一个标签页占用。请彻底关闭应用后重开';
+  }else{
+    msg='脚本加载超时——存储空间不足或文件损坏';
+  }
+  if(err){err.style.display='block';err.textContent=msg;}
+  /* 按钮组：重试 / 清除重建 */
+  var bar=document.createElement('div');
+  bar.style.cssText='margin-top:14px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap';
+  var bRetry=document.createElement('button');
+  bRetry.textContent='重试';
+  bRetry.style.cssText='padding:10px 22px;border:none;border-radius:10px;background:#5b7cfa;color:#fff;font-size:14px';
+  bRetry.onclick=function(ev){ev.stopPropagation();location.reload();};
+  var bReset=document.createElement('button');
+  bReset.textContent='清除数据库重建';
+  bReset.style.cssText='padding:10px 22px;border:none;border-radius:10px;background:#44465e;color:#cdd3e6;font-size:14px';
+  var armed=false;
+  bReset.onclick=function(ev){
+    ev.stopPropagation();
+    if(!armed){armed=true;bReset.textContent='再点一次确认（所有本地数据将丢失）';bReset.style.background='#c0392b';return;}
+    try{localStorage.clear();sessionStorage.clear();}catch(e2){}
+    var dq=indexedDB.deleteDatabase('worldforge');
+    dq.onsuccess=dq.onerror=dq.onblocked=function(){location.reload();};
+    setTimeout(function(){location.reload();},3000);
+  };
+  bar.appendChild(bRetry);bar.appendChild(bReset);
+  if(err)err.appendChild(bar);
+  var sp=bl.querySelector('div');
+  if(sp)sp.textContent='⏳ 加载超时';
+setTimeout(function(){
+  var bl=document.getElementById('boot-loading');
+  if(bl&&!window.__wfBooted){var sp=bl.querySelector('div');if(sp)sp.textContent='⏳ 仍在加载…首次启动需要初始化数据库';}
+},8000);
+},15000);
+</script>
+
+<aside id="sidebar">
+  <div class="logo">
+    <span class="logo-icon">🌍</span>
+    <div><div class="logo-name">世界锻造</div><div class="logo-sub">WorldForge</div></div>
+  </div>
+
+  <div class="world-box">
+    <div class="box-label">当前世界</div>
+    <select id="world-select" data-role="world-select"></select>
+    <div class="world-ops">
+      <button class="icon-btn" data-action="quick-jump" title="快速跳转到条目/地图（Ctrl+K）">⚡</button>
+      <button class="icon-btn" data-action="create-world" title="新建世界">➕</button>
+      <button class="icon-btn" data-action="import-world" title="导入世界文件">📥</button>
+      <button class="icon-btn" data-action="export-current" title="导出当前世界">📤</button>
+      <button class="icon-btn" data-action="delete-current" title="删除当前世界">🗑️</button>
+    </div>
+  </div>
+
+  <nav id="main-nav">
+    <button class="nav-btn active" data-view="home">🏠 首页</button>
+    <button class="nav-btn" data-view="wiki">📖 条目图鉴</button>
+    <button class="nav-btn" data-view="map">🗺️ 交互地图</button>
+    <button class="nav-btn" data-view="graph">🕸️ 关系图谱</button>
+    <button class="nav-btn" data-view="calendar">📅 世界日历</button>
+    <button class="nav-btn" data-view="timeline">⏳ 时间线</button>
+    <button class="nav-btn" data-view="stats">📊 世界统计</button>
+    <button class="nav-btn" data-view="ask">💬 问世界</button>
+    <button class="nav-btn import-doc-btn" data-action="import-doc">📥 导入文档</button>
+    <button class="nav-btn" data-action="import-paste">📋 粘贴导入</button>
+    <button class="nav-btn" data-view="collab">🤝 共创空间</button>
+    <button class="nav-btn" data-view="namegen">🎲 取名器</button>
+    <button class="nav-btn" data-view="outline">📝 故事大纲</button>
+    <button class="nav-btn" data-view="boards">🎨 灵感板</button>
+    <button class="nav-btn" data-view="studio">💡 灵感工坊</button>
+    <button class="nav-btn" data-view="settings">⚙️ 设置</button>
+  </nav>
+
+  <div class="side-foot">
+    <button class="btn ghost" id="theme-btn">🌙 深色模式</button>
+    <button class="btn ghost" id="help-btn">❓ 使用帮助</button>
+    <div class="ver" data-action="wf-about" title="点击查看版本与快捷键">v1.0 · 全功能解锁 · 数量无限制</div>
+  </div>
+</aside>
+
+<a class="skip-link" href="#view-home">跳到主内容</a><main id="view-home" class="active"></main>
+<main id="view-wiki"></main>
+<main id="view-map"></main>
+<main id="view-graph"></main>
+<main id="view-calendar"></main>
+<main id="view-timeline"></main>
+<main id="view-stats"></main>
+<main id="view-ask"></main>
+<main id="view-boards"></main>
+<main id="view-settings"></main>
+<main id="view-collab"></main>
+<main id="view-namegen"></main>
+<main id="view-outline"></main>
+<main id="view-studio"></main>
+
+<div id="toasts"></div>
+<dialog id="wf-dialog"></dialog>
+<input type="file" id="import-file" data-role="import-file" accept=".json,application/json,text/plain" style="position:fixed;left:-9999px;top:0;opacity:0;width:1px;height:1px">
+
+<!-- v=20261027 版本号用于静态资源缓存击破：更新代码后递增即可强制刷新 -->
+<script defer src="js/util.js?v=1.0.75"></script>
+<script defer src="js/db.js?v=1.0.75"></script>
+    <script defer src="js/types.js?v=1.0.75"></script>
+<script defer src="js/markdown.js?v=1.0.75"></script>
+<script defer src="js/mapgen-core.js?v=1.0.75"></script>
+    <script defer src="js/templates.js?v=1.0.75"></script>
+<script defer src="js/wiki.js?v=1.0.75"></script>
+<script defer src="js/mapview.js?v=1.0.75"></script>
+<script defer src="js/graph.js?v=1.0.75"></script>
+<script defer src="js/analyze-core.js?v=1.0.75"></script>
+    <script defer src="js/fileimport.js?v=1.0.75"></script>
+<script defer src="js/collab.js?v=1.0.75"></script>
+<script defer src="js/namegen.js?v=1.0.75"></script>
+<script defer src="js/outline.js?v=1.0.75"></script>
+<script defer src="js/studio.js?v=1.0.75"></script>
+<script defer src="js/sample-enrich.js?v=1.0.75"></script>
+    <script defer src="js/share.js?v=1.0.75"></script>
+    <script defer src="js/epub.js?v=1.0.75"></script>
+    <script defer src="js/snapshot.js?v=1.0.75"></script>
+    <script defer src="js/writing.js?v=1.0.75"></script>
+<script defer src="js/boards.js?v=1.0.75"></script>
+    <script defer src="js/calendar.js?v=1.0.75"></script>
+    <script defer src="js/askworld.js?v=1.0.75"></script>
+    <script defer src="js/mobile.js?v=1.0.75"></script>
+    <script defer src="js/app.js?v=1.0.75"></script>
+</body>
+</html>

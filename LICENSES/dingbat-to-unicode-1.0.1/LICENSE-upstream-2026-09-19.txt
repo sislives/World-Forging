@@ -1,0 +1,78 @@
+dingbat-to-unicode: later upstream copyright and license
+Retrieved: 2026-12-03
+
+Source (immutable commit):
+https://raw.githubusercontent.com/mwilliamson/dingbat-to-unicode/a89b69198c2dd030b097cbf44b4eb7dd8b85722d/js/LICENSE
+Source browser URL:
+https://github.com/mwilliamson/dingbat-to-unicode/blob/a89b69198c2dd030b097cbf44b4eb7dd8b85722d/js/LICENSE
+License-addition commit ("Add LICENSE", 2026-09-19):
+https://github.com/mwilliamson/dingbat-to-unicode/commit/a89b69198c2dd030b097cbf44b4eb7dd8b85722d
+Original license SHA-256:
+1013cef4b629a3c7eaf737c110fb5bebbf3abbc16e154d769468d71c3653fa37
+Original license Git blob SHA-1:
+d4ff421424a98c90222e74f8f174939a5e0adb2b
+
+Version evidence and limitations:
+The official npm dingbat-to-unicode@1.0.1 package declares BSD-2-Clause
+and author Michael Williamson <mike@zwobble.org>. It was published on
+2021-01-17. Its tarball contains no LICENSE, and its README contains no
+copyright notice or license text. The tarball SHA-1 matches the registry:
+5091dd673241453e6b5865e26e5a4452cdef5c83. Its SHA-512 integrity was also
+verified against the registry.
+
+npm metadata:
+https://registry.npmjs.org/dingbat-to-unicode/1.0.1
+npm publication history:
+https://registry.npmjs.org/dingbat-to-unicode
+npm archive:
+https://registry.npmjs.org/dingbat-to-unicode/-/dingbat-to-unicode-1.0.1.tgz
+
+The corresponding upstream tag is js-1.0.1, commit
+b27f259b49907f99b1b9097abba5a9668106b779. Its recursive file tree has no
+LICENSE, COPYING, or copyright-named file. Its js/README.md is byte-for-byte
+identical to the npm archive README and contains no license section.
+Tag:
+https://github.com/mwilliamson/dingbat-to-unicode/tree/js-1.0.1
+Pinned version metadata:
+https://github.com/mwilliamson/dingbat-to-unicode/blob/b27f259b49907f99b1b9097abba5a9668106b779/js/package.json
+Pinned README:
+https://github.com/mwilliamson/dingbat-to-unicode/blob/b27f259b49907f99b1b9097abba5a9668106b779/js/README.md
+
+The upstream js/LICENSE history records its addition on 2026-09-19,
+after the 1.0.1 publication and before tag js-1.0.2. The package.json at
+the license-addition commit still says version 1.0.1, but the commit does
+not explicitly state that its license applies retroactively to the 2021
+npm archive. This copy preserves the actual later upstream notice; it is
+not evidence that this text accompanied the original 1.0.1 release or
+that the historical-version licensing gap has been conclusively resolved.
+No copyright holder, year, or license wording below has been inferred
+from the SPDX identifier or copied from Mammoth or another project.
+License file history:
+https://api.github.com/repos/mwilliamson/dingbat-to-unicode/commits?path=js%2FLICENSE&per_page=100
+Metadata at the license-addition commit:
+https://github.com/mwilliamson/dingbat-to-unicode/blob/a89b69198c2dd030b097cbf44b4eb7dd8b85722d/js/package.json
+
+The complete upstream license text follows, unchanged:
+
+Copyright (c) 2021, Michael Williamson
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

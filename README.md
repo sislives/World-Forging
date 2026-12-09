@@ -1,2 +1,56 @@
-# World-Forging
-   世界锻造是一款支持 Windows 和 Android 的本地世界观管理与写作工具，集成人物档案、关系图谱、时间线、交互地图与可选 AI 辅助，让灵感成为完整世界。  WorldForge is a local worldbuilding and writing app for Windows and Android, featuring character profiles, relationship graphs, timelines, interactive maps, and optional AI assistance.
+# 世界锻造 WorldForge
+
+用于世界观设定、资料管理与写作的本地应用。本源码目录版本为 **1.0.75**（Android **1.0.99 / versionCode 99**），桌面端使用 Electron，Android 端采用 Capacitor 加载同一套 Web 功能。
+
+本目录是面向公开分发的源码准备副本，可与安装包一起提供。**尚未通过本说明发布到 GitHub，也没有可据此认定的公开 Release 下载地址。** 手机端已恢复 Capacitor 混合界面。Android 15 MuMu 独立实例已验证启动、四个插件、原生HTTP、地图Worker生成与取消、返回、旧库只读迁移及下载兜底。系统SAF直接写入与实际软键盘避让仍有环境限制，详见 [TESTING.md](TESTING.md)；未覆盖所有实体手机。
+
+## 功能与数据
+
+- 世界观资料、人物与关系、时间线、地图、写作及文档导入等功能使用随包的 Web 页面。
+- 主要业务数据保存在当前设备的 IndexedDB 等本地存储中。请定期使用应用的导出、备份功能保存副本；更换设备或运行环境不等于自动迁移数据。
+- 云端 AI 为可选功能，需要自行填写服务地址、模型和 API Key。API 设置在设备本地保存；调用时会向所配置的服务商发送必要的认证信息、提示词及所选上下文。请只填写自己信任的 HTTPS 服务地址。
+- 可选的设备端 AI 会联网获取 Transformers.js、运行时文件及所选模型。源码和安装包不捆绑模型权重，下载地址及镜像可能受网络条件影响；模型下载和使用须遵守相应模型条款。普通资料编辑不要求启用 AI。
+
+## 手机升级与旧数据
+
+Android 应用标识保留为 `com.worldforge.app`。已有安装应使用**相同应用标识、同一签名身份和符合 Android 升级规则的 versionCode**覆盖更新；不要为了安装而卸载旧版、清除应用数据或更换签名。源码的 `versionName` 与设备已有版本的显示名称不能代替 `versionCode` 判断升级条件。
+
+旧原生版本的数据库与 Capacitor Web 数据库结构不同，保留应用标识只能保留升级身份，不能保证自动转换数据。源码现已加入只读 `LegacyData` 访问与设置中的“从原生测试版迁移数据”入口，提供查看旧世界、保存原始备份和由用户发起迁入副本的支持；已在独立 Android 15 模拟器测试库验证，迁移由用户主动发起，不是自动迁移。旧版可能已丢失的大纲、设置等 meta 或封面数据无法凭此恢复。更新前先从旧版导出备份；如签名不匹配或版本号不满足升级条件，应停止安装并检查发布配置，保留原应用。
+
+## 开发与构建
+
+需要 Node.js **22.12.0 或更新版本**，建议使用 **Node.js 24 LTS**。Android 还需要 **JDK 21、Android SDK Platform 36、Build Tools 35.0.0**。构建步骤、产物位置和签名说明见 [BUILDING.md](BUILDING.md)。
+
+在源码根目录运行：
+
+```sh
+npm ci
+npm run check
+npm run start:desktop
+```
+
+生成 Windows 桌面便携包：
+
+```sh
+npm run build:win
+```
+
+生成 Android 未签名 Release APK：
+
+```sh
+npm run build:android
+```
+
+Release APK 需要由发布者在本地另行签名才能安装或覆盖更新；本源码不提供发布私钥、口令或已有 API Key。调试包与正式包的签名通常不同，不应用调试包覆盖已有正式安装。其他平台及 AAB 构建方法见 [BUILDING.md](BUILDING.md)。
+
+## 隐私与公开分发
+
+发布私钥、签名口令、API Key 及个人数据应仅留在发布者或使用者的本地环境，不应复制到源码、安装包附属资料、日志或截图。此准备副本不应包含旧密钥；正式公开前仍应对最终源码压缩包和安装包逐件检查，不能仅凭本文认定所有产物已完成扫描。安装包无需预置个人 API 配置。
+
+本文和许可来源记录中的官方 URL 仅用于查阅和获取公开依赖，不应附带账号、密码、token 或其他 secret。本文没有要求 GitHub 登录或上传；发布状态以实际公开页面和最终验证记录为准。
+
+## 许可证
+
+项目自身代码采用已有的 [ISC License](LICENSE)。第三方组件保留各自许可证，不由项目 ISC 许可替代。已收集的正文见 [LICENSES](LICENSES/)，对应版本、用途和覆盖限制见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+源码和二进制分发均应随附 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与完整 `LICENSES/`。Electron 的 `LICENSE`、Chromium 的 `LICENSES.chromium.html` 等运行时自带告知也必须保留。当前许可材料存在明确记录的缺口，不代表已完成全部第三方权利清查。

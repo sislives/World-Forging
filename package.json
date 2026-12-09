@@ -1,0 +1,128 @@
+{
+  "name": "worldforgeapp",
+  "version": "1.0.75",
+  "description": "WorldForge local-first worldbuilding desktop and hybrid Android application",
+  "author": "WorldForge contributors",
+  "license": "ISC",
+  "private": true,
+  "type": "commonjs",
+  "main": "electron-main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "validate:www": "node scripts/validate-www.cjs",
+    "check": "npm run validate:www && node scripts/check-syntax.cjs",
+    "start:desktop": "npm run check && electron .",
+    "build:win": "npm run check && electron-builder --win portable --x64",
+    "dist:win": "npm run build:win",
+    "build:mac": "npm run check && electron-builder --mac dmg",
+    "build:linux": "npm run check && electron-builder --linux AppImage",
+    "sync:android": "npm run check && cap sync android",
+    "build:android": "npm run sync:android && node scripts/android-build.cjs assembleRelease",
+    "build:android:bundle": "npm run sync:android && node scripts/android-build.cjs bundleRelease",
+    "build:android:debug": "npm run sync:android && node scripts/android-build.cjs assembleDebug"
+  },
+  "devDependencies": {
+    "@capacitor/android": "8.5.3",
+    "@capacitor/cli": "8.5.3",
+    "@capacitor/core": "8.5.3",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.worldforge.desktop",
+    "productName": "世界锻造",
+    "directories": {
+      "output": "desktop-dist",
+      "buildResources": "build-resources"
+    },
+    "files": [
+      "electron-main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "www",
+        "to": "www",
+        "filter": [
+          "index.html",
+          "style.css",
+          "js/aiworker.js",
+          "js/analyze-core.js",
+          "js/analyze-worker.js",
+          "js/app.js",
+          "js/askworld.js",
+          "js/boards.js",
+          "js/calendar.js",
+          "js/collab.js",
+          "js/db.js",
+          "js/epub.js",
+          "js/fileimport.js",
+          "js/graph.js",
+          "js/layout-worker.js",
+          "js/mammoth.min.js",
+          "js/mapgen-core.js",
+          "js/mapgen-worker.js",
+          "js/mapview.js",
+          "js/markdown.js",
+          "js/namegen.js",
+          "js/outline.js",
+          "js/sample-enrich.js",
+          "js/share.js",
+          "js/snapshot.js",
+          "js/studio.js",
+          "js/templates.js",
+          "js/types.js",
+          "js/util.js",
+          "js/wiki.js",
+          "js/writing.js",
+          "js/vendor/three-0.160.1.min.js",
+          "js/vendor/three-LICENSE.txt",
+          "js/mobile.js"
+        ]
+      },
+      {
+        "from": "build-resources",
+        "to": "build-resources",
+        "filter": [
+          "worldforge.ico",
+          "worldforge-1024.png"
+        ]
+      },
+      {
+        "from": "LICENSES",
+        "to": "LICENSES",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
+    ],
+    "win": {
+      "icon": "build-resources/worldforge.ico",
+      "target": [
+        "portable"
+      ],
+      "artifactName": "WorldForge-Desktop-${version}-portable.${ext}"
+    },
+    "mac": {
+      "icon": "build-resources/worldforge-1024.png",
+      "target": [
+        "dmg"
+      ],
+      "artifactName": "WorldForge-Desktop-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "icon": "build-resources/worldforge-1024.png",
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "artifactName": "WorldForge-Desktop-${version}-${arch}.${ext}"
+    }
+  }
+}
