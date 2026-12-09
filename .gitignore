@@ -1,0 +1,55 @@
+# Dependencies and generated outputs
+node_modules/
+**/node_modules/
+desktop-dist/
+dist/
+outputs/
+coverage/
+*.tsbuildinfo
+
+# Android generated files and machine configuration
+**/.gradle/
+**/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/
+
+# Credentials and signing material
+.env
+.env.*
+!.env.example
+.npmrc
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+**/keystore/
+**/keystores/
+**/secrets/
+**/credentials*.json
+**/google-services.json
+**/GoogleService-Info.plist
+**/key.properties
+**/keystore.properties
+**/signing.properties
+
+# Logs, installers, user data and local tools
+*.log
+hs_err_pid*
+replay_pid*
+*.apk
+*.aab
+*.idsig
+*.exe
+*.dmg
+*.AppImage
+*.db
+*.db-*
+*.sqlite*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
