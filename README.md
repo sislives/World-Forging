@@ -2,7 +2,20 @@
 
 用于世界观设定、资料管理与写作的本地应用。本源码目录版本为 **1.0.75**（Android **1.0.99 / versionCode 99**），桌面端使用 Electron，Android 端采用 Capacitor 加载同一套 Web 功能。
 
-本目录是面向公开分发的源码准备副本，可与安装包一起提供。**尚未通过本说明发布到 GitHub，也没有可据此认定的公开 Release 下载地址。** 手机端已恢复 Capacitor 混合界面。Android 15 MuMu 独立实例已验证启动、四个插件、原生HTTP、地图Worker生成与取消、返回、旧库只读迁移及下载兜底。系统SAF直接写入与实际软键盘避让仍有环境限制，详见 [TESTING.md](TESTING.md)；未覆盖所有实体手机。
+本仓库是面向公开分发的源码，与 [Releases](https://github.com/sislives/World-Forging/releases) 中的安装包对应。手机端已恢复 Capacitor 混合界面。Android 15 MuMu 独立实例已验证启动、四个插件、原生HTTP、地图Worker生成与取消、返回、旧库只读迁移及下载兜底。系统SAF直接写入与实际软键盘避让仍有环境限制，详见 [TESTING.md](TESTING.md)；未覆盖所有实体手机。
+
+## 下载安装 / Downloads
+
+前往 [Releases](https://github.com/sislives/World-Forging/releases) 下载安装包。当前为公开测试版，使用前请先备份资料。
+
+Download installers from [Releases](https://github.com/sislives/World-Forging/releases). This is a public test release; please back up your data first.
+
+| 平台 | 文件 | 说明 |
+| --- | --- | --- |
+| Windows | `WorldForge-Desktop-1.0.75-portable.exe` | 64 位便携版，无需安装，下载后直接运行 |
+| Android | `WorldForge-Android-1.0.99-hybrid.apk` | 系统要求 Android 7.0 及以上，下载后打开文件安装 |
+
+Windows 版未做代码签名，首次运行时系统可能弹出安全提示。Android 覆盖安装旧版前，请先阅读下文“手机升级与旧数据”。
 
 ## 功能与数据
 
@@ -45,9 +58,9 @@ Release APK 需要由发布者在本地另行签名才能安装或覆盖更新�
 
 ## 隐私与公开分发
 
-发布私钥、签名口令、API Key 及个人数据应仅留在发布者或使用者的本地环境，不应复制到源码、安装包附属资料、日志或截图。此准备副本不应包含旧密钥；正式公开前仍应对最终源码压缩包和安装包逐件检查，不能仅凭本文认定所有产物已完成扫描。安装包无需预置个人 API 配置。
+发布私钥、签名口令、API Key 及个人数据应仅留在发布者或使用者的本地环境，不应复制到源码、安装包附属资料、日志或截图。本仓库不应包含旧密钥；发布前仍应对最终源码和安装包逐件检查，不能仅凭本文认定所有产物已完成扫描。安装包无需预置个人 API 配置。
 
-本文和许可来源记录中的官方 URL 仅用于查阅和获取公开依赖，不应附带账号、密码、token 或其他 secret。本文没有要求 GitHub 登录或上传；发布状态以实际公开页面和最终验证记录为准。
+本文和许可来源记录中的官方 URL 仅用于查阅和获取公开依赖，不应附带账号、密码、token 或其他 secret。发布状态以实际的 [Releases](https://github.com/sislives/World-Forging/releases) 页面为准。
 
 ## 许可证
 
