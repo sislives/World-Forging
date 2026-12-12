@@ -5,8 +5,8 @@ WF.fileimport = (function () {
   /* ---------- 可选的 AI 模型列表 ---------- */
   var AI_MODELS = [
     { id: 'none', label: '仅规则分析（无需下载）', size: 0 },
-    { id: 'Qwen2.5-0.5B-Instruct', label: 'Qwen2.5-0.5B-Instruct（中文优秀 · 勾选 WebGPU 加速后电脑上很快）', size: 750 },
-    { id: 'DeepSeek-R1-Distill-Qwen-1.5B-ONNX', label: 'DeepSeek-R1-Distill-Qwen-1.5B（DeepSeek 官方开源 · 推理型，生成含思考链，同机比 0.5B 更慢但更强）', size: 1300 }
+    { id: 'Qwen2.5-0.5B-Instruct', label: 'Qwen2.5-0.5B-Instruct（可在电脑上勾选 WebGPU 加速）', size: 750 },
+    { id: 'DeepSeek-R1-Distill-Qwen-1.5B-ONNX', label: 'DeepSeek-R1-Distill-Qwen-1.5B（推理型，生成含思考链，同机比 0.5B 更慢）', size: 1300 }
   ];
 
   var DEFAULT_MODEL = 'none';

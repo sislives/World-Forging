@@ -801,7 +801,7 @@ async function deleteWorld(id) {
   /* O-67 关于弹窗（版本 / 快捷键速查） */
   WF.action('wf-about', async function () {
     await WF.actionDialog('🌍 关于 世界锻造 WorldForge',
-      '<p><b>v1.0</b> · 全功能解锁 · 本地优先 · 数量无限制 · 无订阅</p>' +
+      '<p><b>v' + WF.assetVersion + '</b> · 全功能解锁 · 本地优先 · 数量无限制 · 无订阅</p>' +
       '<div class="box-label" style="margin:10px 0 6px">⌨️ 快捷键速查</div>' +
       '<table style="width:100%;font-size:13px;border-collapse:collapse">' +
       '<tr><td style="padding:4px 0"><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td>快速跳转（支持 #标签 / > 命令）</td></tr>' +
@@ -1038,7 +1038,7 @@ async function deleteWorld(id) {
       const r220 = await WF.openFormModal({
         title: '📥 导入策略（检测到 ' + conflict + ' 个同名世界）',
         fields: [{ name: 'st', label: '同名世界处理方式', type: 'select', value: 'coexist', options: [
-          { value: 'coexist', label: '共存：新世界自动重命名（推荐，原世界不动）' },
+          { value: 'coexist', label: '共存：新世界自动重命名（原世界不动）' },
           { value: 'replace', label: '替换：删除旧同名世界后导入（旧世界进回收站）' },
           { value: 'skip', label: '跳过：不导入同名世界' }
         ] }],
@@ -1167,11 +1167,11 @@ async function deleteWorld(id) {
       '</select></div></div></section>' +
       '<section class="settings-section"><div class="settings-section-title"><span>AI 与自动化</span><small>可选服务</small></div>' +
       '<div class="ai-model-card"><h3>🤖 AI 文档分析模型（本地）</h3>' +
-      '<p>导入 Word / 文本文档时，可选择 AI 模型自动识别条目类型。浏览器本地运行，数据不上传云端；首次使用会自动选择可用的下载源（ModelScope 国内源优先，失败自动切换），下载到浏览器缓存后离线可用。电脑上勾选 <b>⚡ WebGPU 加速</b>可显著提速（输出异常时自动回退 CPU）。本地模型另有 <b>DeepSeek-R1-Distill-Qwen-1.5B</b>（官方开源）可选。追求最快最好用 <b>DeepSeek 官方云端 API</b>（下方卡片，几块钱百万 token）。<b>⚠️ 手机设备不推荐</b>——750MB 模型可能超出手机 WebView 内存导致闪退，手机请使用下方的云端 API 或规则分析。</p>' +
+      '<p>导入 Word / 文本文档时，可选择 AI 模型自动识别条目类型。浏览器本地运行，数据不上传云端；首次使用会自动选择可用的下载源（ModelScope 国内源优先，失败自动切换），下载到浏览器缓存后离线可用。电脑上勾选 <b>⚡ WebGPU 加速</b>可显著提速（输出异常时自动回退 CPU）。本地模型另有 <b>DeepSeek-R1-Distill-Qwen-1.5B</b> 可选。<b>⚠️ 不适合手机</b>——750MB 模型可能超出手机 WebView 内存导致闪退，手机请使用下方的云端 API 或规则分析。</p>' +
       '<div class="set-row" style="margin-bottom:10px"><select id="ai-model-select" data-role="ai-model-set">' + aiModelOpts + '</select></div>' +
       '<p id="ai-model-status">' + aiStatus + '</p>' +
       '<div class="set-row"><button class="btn" data-action="clear-ai-cache">🗑️ 清除 AI 模型缓存</button></div></div>' +
-      '<div class="ai-model-card"><h3>☁️ 云端 API 分析（手机推荐）</h3>' +
+      '<div class="ai-model-card"><h3>☁️ 云端 API 分析</h3>' +
       '<p>使用任意 OpenAI 兼容接口（官方/中转/自建）做导入分析与实体提取——快速、不占手机内存。数据仅发送到你填写的 API 地址。</p>' +
       '<p id="cloud-api-status">' + (cloudCfg.baseUrl ? '当前：' + WF.esc(cloudCfg.baseUrl) + ' · 模型 ' + WF.esc(cloudCfg.model || '默认') : '当前：未配置') + '</p>' +
       '<div class="set-row"><button class="btn" data-action="cloud-api-config">⚙️ 配置云端 API（地址 / Key / 模型）</button></div></div></section>' +
@@ -1405,7 +1405,7 @@ async function deleteWorld(id) {
       '<li>生成：✨ 自动绘制 / 🤖 AI 语义绘制 / 🪄 AI 地图；手机端已恢复生成（1600×1000 安全档）。</li></ul>' +
       '<h2>🕸️ 关系图谱</h2><ul>' +
       '<li>力导向布局 / 阵营视角 / 中心视图 / 🌳 家族树（识别父子/夫妻等称谓自动成谱）。</li>' +
-      '<li>🤝 AI 补全关系：AI 读条目正文，为孤岛条目推荐关系（预览后一键入图）。</li>' +
+      '<li>🤝 AI 补全关系：AI 读条目正文，为孤岛条目补全关系（预览后一键入图）。</li>' +
       '<li>导出：SVG / PNG / 📱 竖版长图。</li></ul>' +
       '<h2>✍️ 写作</h2><ul>' +
       '<li>故事大纲：梗概 → 卷章（五要素/目标字数/视角）→ 沉浸写作。</li>' +
@@ -1999,10 +1999,9 @@ async function deleteWorld(id) {
   WF.action('cloud-api-config', async function () {
     const cur = (await WF.db.metaGet('cloudApiConfig')) || {};
     const preset = await WF.actionDialog('☁️ 云端 API 预设',
-      '<p>选择服务商后填入你的 API Key（仅保存在本机）。</p>' +
-      '<p>选 <b>DeepSeek 官方</b>：在 platform.deepseek.com 注册并创建 Key，分析质量远超本地小模型，速度极快，费用极低（百万 token 约几元）。</p>',
+      '<p>选择服务商后填入你的 API Key（仅保存在本机）。</p>',
       [
-        { label: '🚀 DeepSeek 官方（推荐）', value: 'deepseek', kind: 'primary' },
+        { label: '🚀 DeepSeek 官方', value: 'deepseek', kind: 'primary' },
         { label: '⚡ 硅基流动 SiliconFlow', value: 'siliconflow' },
         { label: '自定义 / 中转站', value: 'custom' },
         { label: '取消', value: null }

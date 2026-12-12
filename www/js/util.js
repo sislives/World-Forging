@@ -4,7 +4,7 @@ window.WF = {};
 /* Worker 跟随页面脚本版本；依赖脚本继续传递同一版本。 */
 WF.assetVersion = (function () {
   const script = document.currentScript;
-  return script && script.src ? new URL(script.src, location.href).searchParams.get('v') || '1.0.75' : '1.0.75';
+  return script && script.src ? new URL(script.src, location.href).searchParams.get('v') || '1.0.1' : '1.0.1';
 })();
 WF.workerUrl = function (path) {
   return path + (path.indexOf('?') === -1 ? '?' : '&') + 'v=' + encodeURIComponent(WF.assetVersion);

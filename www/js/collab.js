@@ -448,7 +448,7 @@ WF.collab = (function () {
     const primary = links[0];
     const html = '<div class="help-md collab-help">' +
       '<p>把这个链接发给同一局域网的朋友（微信/QQ 均可），打开后自动填好房间码：</p>' +
-      links.map(function (lk, i) { return '<p style="word-break:break-all"><b>' + (i === 0 ? '推荐' : '备用') + '：</b><code>' + esc(lk) + '</code></p>'; }).join('') +
+      links.map(function (lk, i) { return '<p style="word-break:break-all"><b>' + (i === 0 ? '首选' : '备用') + '：</b><code>' + esc(lk) + '</code></p>'; }).join('') +
       '<p>手机 App 用户：直接在共创空间填服务器地址 <code>' + esc(serverBase || (location.host)) + '</code> 与房间码 <code>' + esc(code) + '</code>。</p>' +
       '</div>';
     if (navigator.clipboard && navigator.clipboard.writeText) {

@@ -791,7 +791,7 @@ WF.wiki = (function () {
       title: '🔀 把「' + src.name + '」合并到…',
       fields: [
         { name: 'to', label: '目标条目', type: 'select', required: true, options: others.map(function (e2) { return { value: e2.id, label: typeIcon(e2.type) + ' ' + e2.name }; }) },
-        { name: 'keep', label: '本条处理后', type: 'select', value: 'trash', options: [{ value: 'trash', label: '移入回收站（推荐）' }, { value: 'keep', label: '保留不动' }] }
+        { name: 'keep', label: '本条处理后', type: 'select', value: 'trash', options: [{ value: 'trash', label: '移入回收站' }, { value: 'keep', label: '保留不动' }] }
       ],
       submitText: '合并'
     });
@@ -1122,7 +1122,7 @@ WF.wiki = (function () {
     const onMaps = mapIdx.filter(function (mm) {
       return mm.entryIds.indexOf(e.id) !== -1;
     }).map(function (mm) { return { id: mm.id, name: mm.name }; });
-    /* 条目列表整表读取一次，反向链接与相关推荐共用（O-117 复用预取池） */
+    /* 条目列表整表读取一次，反向链接与相关条目共用（O-117 复用预取池） */
     const pool = poolPre || (await loadEntriesOnce());
     /* 反向链接：哪些条目的正文用 [[本条目名]] 引用了它 */
     const escRe = function (s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
@@ -1130,7 +1130,7 @@ WF.wiki = (function () {
     const backlinks = e.name ? pool.filter(function (x) {
       return x.id !== e.id && x.body && bkRe.test(x.body);
     }) : [];
-    /* 相关条目推荐：被本条目引用 / 共享标签 / 同图共现（排除已在反链与关系里的，避免重复） */
+    /* 相关条目：被本条目引用 / 共享标签 / 同图共现（排除已在反链与关系里的，避免重复） */
     const bkIds = {}; backlinks.forEach(function (bk) { bkIds[bk.id] = true; });
     const relIds = {}; rels.forEach(function (r) { relIds[r.other.id] = true; });
     const myTags = e.tags || [];

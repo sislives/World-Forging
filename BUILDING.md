@@ -1,6 +1,6 @@
 # 构建说明
 
-以下命令在本源码根目录执行。源码版本为 1.0.75；本文提供可复现的操作步骤，不表示已在所有平台构建成功，也不表示已完成手机真机验证。
+以下命令在本源码根目录执行。源码版本为 1.0.1，电脑版与 Android 版共用；本文提供可复现的操作步骤，不表示已在所有平台构建成功，也不表示已完成手机真机验证。
 
 ## 环境要求
 
@@ -41,7 +41,7 @@ npm run start:desktop
 npm run build:win
 ```
 
-预期输出目录为 `desktop-dist/`，按当前脚本生成 `WorldForge-Desktop-1.0.75-portable.exe`。便携包是可直接运行的桌面分发形式，不应据此称为已完成系统安装器测试。`npm run dist:win` 是同一构建的别名。
+预期输出目录为 `desktop-dist/`，按当前脚本生成 `WorldForge-Desktop-1.0.1-portable.exe`。便携包是可直接运行的桌面分发形式，不应据此称为已完成系统安装器测试。`npm run dist:win` 是同一构建的别名。
 
 其他平台：
 
@@ -100,4 +100,14 @@ Electron 运行时附带的 `LICENSE`、`LICENSES.chromium.html` 等文件应随
 
 发布者应分别确认桌面启动、Android 签名和覆盖更新、核心功能、可选联网 AI、旧数据只读入口与导出迁移，再对最终源码及二进制做隐私检查。特别检查 API 配置、签名材料、个人备份和设备数据未被带入。只报告实际完成的测试；尚未完成的测试保留“待验证”，不要写成真机实测通过。
 
-此目录仅表示可公开准备材料，没有执行 GitHub 登录、上传或创建 Release。实际发布地址、文件校验和与设备验证结论应由最终发布流程据实提供。
+## 版本号
+
+版本只在 `package.json` 的 `version` 中手工填写，其余位置由脚本同步：
+
+```sh
+npm run version:sync
+```
+
+该脚本把版本写入 `www/index.html` 的资源版本参数与侧栏显示、`www/js/util.js` 的备用版本、`android/app/build.gradle` 的 `versionName` 与 `versionCode`，以及 `package-lock.json`。`npm run check` 会校验这些位置与 `package.json` 一致，不一致时直接失败。
+
+`versionCode` 按 `主版本 × 1000000 + 次版本 × 1000 + 修订号` 计算，次版本和修订号须小于 1000。公开发布过的 Android 版本使用 1 到 99（1.0.99 为 99），1.0.1 从 1000001 开始，因此已安装旧版的设备仍可直接覆盖安装。

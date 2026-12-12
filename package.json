@@ -1,6 +1,6 @@
 {
   "name": "worldforgeapp",
-  "version": "1.0.75",
+  "version": "1.0.1",
   "description": "WorldForge local-first worldbuilding desktop and hybrid Android application",
   "author": "WorldForge contributors",
   "license": "ISC",
@@ -12,7 +12,8 @@
   },
   "scripts": {
     "validate:www": "node scripts/validate-www.cjs",
-    "check": "npm run validate:www && node scripts/check-syntax.cjs",
+    "version:sync": "node scripts/sync-version.cjs",
+    "check": "npm run validate:www && node scripts/check-syntax.cjs && node scripts/sync-version.cjs --check",
     "start:desktop": "npm run check && electron .",
     "build:win": "npm run check && electron-builder --win portable --x64",
     "dist:win": "npm run build:win",

@@ -1,6 +1,6 @@
 # 世界锻造 WorldForge
 
-用于世界观设定、资料管理与写作的本地应用。本源码目录版本为 **1.0.75**（Android **1.0.99 / versionCode 99**），桌面端使用 Electron，Android 端采用 Capacitor 加载同一套 Web 功能。
+用于世界观设定、资料管理与写作的本地应用。本源码版本为 **1.0.1**，电脑版与 Android 版共用同一版本号；桌面端使用 Electron，Android 端采用 Capacitor 加载同一套 Web 功能。
 
 本仓库是面向公开分发的源码，与 [Releases](https://github.com/sislives/World-Forging/releases) 中的安装包对应。手机端已恢复 Capacitor 混合界面。Android 15 MuMu 独立实例已验证启动、四个插件、原生HTTP、地图Worker生成与取消、返回、旧库只读迁移及下载兜底。系统SAF直接写入与实际软键盘避让仍有环境限制，详见 [TESTING.md](TESTING.md)；未覆盖所有实体手机。
 
@@ -12,8 +12,8 @@ Download installers from [Releases](https://github.com/sislives/World-Forging/re
 
 | 平台 | 文件 | 说明 |
 | --- | --- | --- |
-| Windows | `WorldForge-Desktop-1.0.75-portable.exe` | 64 位便携版，无需安装，下载后直接运行 |
-| Android | `WorldForge-Android-1.0.99-hybrid.apk` | 系统要求 Android 7.0 及以上，下载后打开文件安装 |
+| Windows | `WorldForge-Desktop-1.0.1-portable.exe` | 64 位便携版，无需安装，下载后直接运行 |
+| Android | `WorldForge-Android-1.0.1.apk` | 系统要求 Android 7.0 及以上，下载后打开文件安装 |
 
 Windows 版未做代码签名，首次运行时系统可能弹出安全提示。Android 覆盖安装旧版前，请先阅读下文“手机升级与旧数据”。
 

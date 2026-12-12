@@ -207,7 +207,7 @@ WF.graph = (function () {
       '<button class="btn" data-action="graph-zoom-in" title="放大">🔍＋</button>' +
       '<button class="btn" data-action="graph-fit" title="适应窗口">⛶ 适应</button>' +
       '<button class="btn" data-action="graph-import-links" title="扫描全部条目正文中的 [[双链]]，自动生成关系（已存在的自动跳过）">🔗 从双链导入</button>' +
-      '<button class="btn" data-action="graph-ai-rel" title="让 AI 阅读条目正文，为没有关系的条目推荐关系（预览后一键入图）">🤝 AI 补全关系</button>' +
+      '<button class="btn" data-action="graph-ai-rel" title="让 AI 阅读条目正文，为没有关系的条目补全关系（预览后一键入图）">🤝 AI 补全关系</button>' +
       '<button class="btn primary" data-action="graph-add-rel">＋ 添加关系</button>' +
       '<button class="btn" data-action="graph-ego">🎯 中心视图</button>' +
       '<button class="btn" data-action="graph-family">🌳 ' + (mode === 'family' ? '返回力导向图' : '家族树') + '</button>' +
