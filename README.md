@@ -15,7 +15,7 @@ Download installers from [Releases](https://github.com/sislives/World-Forging/re
 | Windows | `WorldForge-Desktop-1.0.1-portable.exe` | 64 位便携版，无需安装，下载后直接运行 |
 | Android | `WorldForge-Android-1.0.1.apk` | 系统要求 Android 7.0 及以上，下载后打开文件安装 |
 
-Windows 版未做代码签名，首次运行时系统可能弹出安全提示。Android 覆盖安装旧版前，请先阅读下文“手机升级与旧数据”。
+Windows 版未做代码签名，首次运行时系统可能弹出安全提示。Android 1.0.1 正式 APK 已使用与旧正式版相同的证书签名，versionCode 为 1000001；调试包签名不同，不能与正式包直接互相覆盖。覆盖安装旧版前请先导出备份，并阅读下文“手机升级与旧数据”。发布附件中的 SHA-256 清单用于检查下载完整性，实际可用文件以 Releases 页面为准。
 
 ## 功能与数据
 
