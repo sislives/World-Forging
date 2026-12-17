@@ -752,7 +752,15 @@ function autoMapImageImpl(mapName, locations, style, seed, factions, res2, env, 
   /* ---------- 自动城镇（装饰性，6 种类型，避开用户标记） ---------- */
   if (env.onProgress) env.onProgress(66, '正在规划城镇聚落…');
   (function () {
-    const TNAMES = {
+    /* 英文界面：装饰性地名换成英文 */
+    const TNAMES = (env.lang && env.lang !== 'zh') ? {
+      riverTown: ['Willowbrook', 'Stonebridge', 'Clearwater', 'Ferryton'],
+      farm: ['Wheatfield Farm', 'Southacre', 'Harvest Hollow', 'Westhill'],
+      fishing: ['Seawatch', 'Whitesand Cove', 'Reefside', 'Anchorstead'],
+      mining: ['Blackrock', 'Anvilton', 'Stoneridge', "Miner's Camp"],
+      temple: ['Pinewood Shrine', 'Moonspring Temple', 'Old Abbey', 'Hilltop Shrine'],
+      fort: ['Eaglehold', 'Windwatch', 'Blackstone Keep', 'Bordermark']
+    } : {
       riverTown: ['柳溪镇', '石桥集', '清河埠', '渡口镇'],
       farm: ['麦香农庄', '南亩村', '禾丰庄', '西坡村'],
       fishing: ['观海渔村', '白沙渔村', '礁石湾村', '停泊村'],
@@ -1513,7 +1521,8 @@ function autoMapImageImpl(mapName, locations, style, seed, factions, res2, env, 
     }
     g.strokeStyle = '#3c3125'; g.strokeRect(bx, by - 6, bw, 8);
     g.fillStyle = '#3c3125'; g.font = '12px "Segoe UI"'; g.textAlign = 'center';
-    g.fillText('0', bx, by - 11); g.fillText('100', bx + bw / 2, by - 11); g.fillText('200 里', bx + bw, by - 11);
+    if (env.lang && env.lang !== 'zh') { g.fillText('0', bx, by - 11); g.fillText('50', bx + bw / 2, by - 11); g.fillText('100 km', bx + bw, by - 11); }
+    else { g.fillText('0', bx, by - 11); g.fillText('100', bx + bw / 2, by - 11); g.fillText('200 里', bx + bw, by - 11); }
     g.restore();
   })();
 
@@ -1526,8 +1535,10 @@ function autoMapImageImpl(mapName, locations, style, seed, factions, res2, env, 
     g.strokeStyle = '#6b5a3f'; g.lineWidth = 1.4;
     g.strokeRect(lx - 14, ly - 34, 124, lh + 58);
     g.fillStyle = PAPER.ink; g.font = 'bold 13px "Microsoft YaHei"'; g.textAlign = 'left';
-    g.fillText('高程 · 等高线间距 +7', lx - 5, ly - 13);
-    const bands = [[230, 233, 240, '雪线'], [138, 122, 108, '高山'], [132, 130, 100, '丘陵'], [96, 150, 96, '林原'], [224, 210, 168, '海岸'], [88, 156, 204, '海洋']];
+    g.fillText((env.lang && env.lang !== 'zh') ? 'Elevation · contour +7' : '高程 · 等高线间距 +7', lx - 5, ly - 13);
+    const bands = (env.lang && env.lang !== 'zh')
+      ? [[230, 233, 240, 'Snow line'], [138, 122, 108, 'High mtns'], [132, 130, 100, 'Hills'], [96, 150, 96, 'Forest'], [224, 210, 168, 'Coast'], [88, 156, 204, 'Ocean']]
+      : [[230, 233, 240, '雪线'], [138, 122, 108, '高山'], [132, 130, 100, '丘陵'], [96, 150, 96, '林原'], [224, 210, 168, '海岸'], [88, 156, 204, '海洋']];
     bands.forEach(function (b2, i) {
       g.fillStyle = 'rgb(' + b2[0] + ',' + b2[1] + ',' + b2[2] + ')';
       g.fillRect(lx, ly + i * (lh / 6), lw2, lh / 6);
@@ -1580,13 +1591,14 @@ function autoMapImageImpl(mapName, locations, style, seed, factions, res2, env, 
   g.save();
   g.fillStyle = PAPER.base;
   g.globalAlpha = visualStyle === 'paper' ? .92 : .95;
-  const tw = Math.min(560, 200 + String(mapName).length * 26);
+  const enLang = !!(env.lang && env.lang !== 'zh');
+  const tw = enLang ? Math.min(620, 120 + String(mapName).length * 14) : Math.min(560, 200 + String(mapName).length * 26);
   g.fillRect(34, 30, tw, 58);
     g.strokeStyle = PAPER.border; g.lineWidth = 2; g.strokeRect(34, 30, tw, 58);
     g.strokeRect(40, 36, tw - 12, 46);
     g.fillStyle = PAPER.ink;
   g.font = 'bold 30px "Microsoft YaHei", serif'; g.textAlign = 'left';
-  g.fillText(String(mapName).slice(0, 18), 56, 68);
+  g.fillText(String(mapName).slice(0, enLang ? 44 : 18), 56, 68);
   g.restore();
   g.strokeStyle = PAPER.border; g.lineWidth = visualStyle === 'nautical' ? 3 : 6; g.strokeRect(8, 8, W - 16, H - 16);
   g.strokeStyle = visualStyle === 'paper' ? 'rgba(83,100,92,.42)' : PAPER.border; g.lineWidth = 2; g.strokeRect(18, 18, W - 36, H - 36);

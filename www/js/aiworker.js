@@ -87,13 +87,13 @@ async function analyzeSegments(text) {
   for (var si = 0; si < segments.length; si++) {
     var remain = deadline - Date.now();
     if (remain <= 5000) {
-      post({ type: 'progress', msg: '已达 150 秒兜底，停止生成（已解析 ' + allResults.length + ' 条）——慢设备建议改用规则分析或云端 API' });
+      post({ type: 'progress', msg: '已达 150 秒兜底，停止生成（已解析 ' + allResults.length + ' 条）——慢设备可使用规则分析或云端 API' });
       break;
     }
     post({ type: 'progress', msg: '正在分析第 ' + (si + 1) + '/' + segments.length + ' 段…（兜底剩余 ' + Math.round(remain / 1000) + ' 秒）' });
     var messages = [
-      { role: 'system', content: '你是世界观设定分析助手。你只输出一个 JSON 数组，不输出任何其他文字、解释或代码块标记。' },
-      { role: 'user', content: '从下面的文本中提取真实的世界实体并分类。类型只能是：角色、地点、阵营、物品、事件、其他。注意：文本中的章节标题、目录结构（如"第一章""编年史""总览""大事记""1.3 种族与语言""二、编年史"这类）不是世界实体，绝对不要为它们输出条目；只提取有实际内容描述的人物、地点、组织、物品与事件。' +
+      { role: 'system', content: PR ? PR.localSys : '你是世界观设定分析助手。你只输出一个 JSON 数组，不输出任何其他文字、解释或代码块标记。' },
+      { role: 'user', content: PR ? PR.localUser(segments[si]) : '从下面的文本中提取真实的世界实体并分类。类型只能是：角色、地点、阵营、物品、事件、其他。注意：文本中的章节标题、目录结构（如"第一章""编年史""总览""大事记""1.3 种族与语言""二、编年史"这类）不是世界实体，绝对不要为它们输出条目；只提取有实际内容描述的人物、地点、组织、物品与事件。' +
         '输出 JSON 数组，每个元素形如 {"name":"名称","type":"类型","body":"40字以内描述","tags":["标签"]}。\n\n文本：\n' + segments[si] }
     ];
     var genOpts = { max_new_tokens: genTokens(384), do_sample: false };
@@ -148,11 +148,30 @@ async function analyzeSegments(text) {
   return allResults.length > 0 ? allResults : null;
 }
 
+  /* 界面语言由主线程随 init 传入；英文时提示词换成英文，本地模型据此输出英文 */
+  var PROMPTS_EN = {
+    localSys: 'You are an assistant that analyzes worldbuilding settings. Output only one JSON array: no other text, no explanation, no code fences.',
+    localUser: function (seg) {
+      return 'Extract the real world entities from the text below and classify them. The type must be one of: character, place, faction, item, event, other. ' +
+        'Headings and document structure (such as "Chapter One", "Chronicle", "Overview", "Timeline", "1.3 Peoples and Languages") are not world entities: never output an entry for them. Extract only characters, places, organizations, items and events that have real descriptive content. ' +
+        'Output a JSON array whose elements look like {"name":"name","type":"type","body":"description under 40 words","tags":["tag"]}.\n\nText:\n' + seg;
+    },
+    mapSys: 'You plan the geography of a fictional world. Output only one JSON array: no other text, no explanation, no code fences.',
+    mapUser: function (entries) {
+      return 'For each world location entry below, decide where it belongs on a continent map. Output a JSON array whose elements look like {"name":"name","side":"north","coast":true,"terrain":"mountain"}. ' +
+        'Rules: side must be one of north, south, east, west. Use north when the name or text says north, northern or northlands; south for south, southern or southlands; east for east or eastern; west for west or western. Leave side out when there is no direction information. ' +
+        'Set coast to true when the name contains harbor, port, bay, sea, cove, reef, ferry or landing; otherwise false. ' +
+        'Set terrain to mountain when the text mentions mountains, ridges, peaks, cliffs or a plateau; forest when it mentions woods or forest; desert when it mentions desert, sands or wasteland; otherwise plain.\n\nEntries:\n' + entries;
+    }
+  };
+  var PR = null;
+
 self.onmessage = async function (e) {
   var msg = e.data || {};
   if (msg.cmd === 'cancel') { self.close(); return; }
 
   if (msg.cmd === 'init') {
+    PR = msg.lang === 'en' ? PROMPTS_EN : null;
     try {
       post({ type: 'progress', msg: '正在加载 AI 引擎…' });
       transformers = await loadLib();
@@ -219,12 +238,12 @@ self.onmessage = async function (e) {
       if (!pipe) { post({ type: 'error', message: '模型尚未加载完成' }); return; }
       post({ type: 'progress', msg: 'AI 正在阅读世界条目、规划地图布局…' });
       var mpMessages = [
-        { role: 'system', content: '你是架空世界地理规划师。你只输出一个 JSON 数组，不输出任何其他文字、解释或代码块标记。' },
-        { role: 'user', content: '根据下面的世界地点条目，为每个地点规划它在大陆地图上的方位。输出 JSON 数组，每个元素形如 ' +
+        { role: 'system', content: PR ? PR.mapSys : '你是架空世界地理规划师。你只输出一个 JSON 数组，不输出任何其他文字、解释或代码块标记。' },
+        { role: 'user', content: PR ? PR.mapUser(msg.entries) : ('根据下面的世界地点条目，为每个地点规划它在大陆地图上的方位。输出 JSON 数组，每个元素形如 ' +
           '{"name":"名称","side":"north","coast":true,"terrain":"mountain"}。规则：side 只能是 north/south/east/west 之一，' +
           '正文或名称含北部/北境/北方/北麓则 north，南部/南境/南方则 south，东部/东境/东侧/东陲则 east，西部/西境/西侧/西陲则 west，' +
           '没有方位信息就不要包含 side 字段；名称含港/湾/海/礁/渡/埠则 coast 为 true，否则 false；' +
-          '含山/岭/峰/崖/高原则 terrain 为 mountain，含林/森则 forest，含漠/沙/荒则 desert，其余为 plain。\n\n条目：\n' + msg.entries }
+          '含山/岭/峰/崖/高原则 terrain 为 mountain，含林/森则 forest，含漠/沙/荒则 desert，其余为 plain。\n\n条目：\n' + msg.entries) }
       ];
       var mpOut = await pipe(mpMessages, { max_new_tokens: genTokens(900), do_sample: false });
       var mpGen = mpOut[0].generated_text;

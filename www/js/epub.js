@@ -124,6 +124,7 @@
     const pk = await WF.app.packWorld(wid);
     if (!pk) { WF.progress.hide(); return; }
     const w = pk.world;
+    const LOC = WF.locale(), LANG = WF.lang === 'zh' ? 'zh-CN' : 'en';
     const types = ['角色', '地点', '阵营', '物品', '事件', '其他'];
     const groups = {};
     pk.entries.forEach(function (e) {
@@ -137,7 +138,7 @@
     function addXhtml(id, title, bodyHtml) {
       files.push({
         name: 'OEBPS/' + id + '.xhtml',
-        data: strBytes('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN"><head><meta charset="utf-8"/><title>' + esc(title) + '</title>' +
+        data: strBytes('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="' + LANG + '"><head><meta charset="utf-8"/><title>' + esc(title) + '</title>' +
           '<style>body{font-family:serif;line-height:1.8;margin:1em}h1{font-size:1.5em}h2{font-size:1.25em;border-bottom:1px solid #999}h3{font-size:1.1em}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 8px}blockquote{border-left:3px solid #888;margin-left:0;padding-left:10px;color:#555}</style></head><body>' + bodyHtml + '</body></html>')
       });
       chapters.push({ id: id, title: title });
@@ -146,25 +147,25 @@
     /* 封面章节：世界概览 */
     let coverHtml = '<h1>' + esc(w.name) + '</h1>';
     if (w.desc) coverHtml += '<p><em>' + esc(w.desc) + '</em></p>';
-    coverHtml += '<p>📖 ' + pk.entries.length + ' 条目 · 🕸️ ' + pk.edges.length + ' 关系 · 🗺️ ' + pk.maps.length + ' 地图</p>';
-    coverHtml += '<p style="color:#777">导出于 ' + WF.fmtDate(Date.now()) + ' · 世界锻造 WorldForge</p>';
-    addXhtml('cover', w.name + ' · 概览', coverHtml);
+    coverHtml += '<p>' + esc(WF.t('📖 {0} 条目 · 🕸️ {1} 关系 · 🗺️ {2} 地图', pk.entries.length, pk.edges.length, pk.maps.length)) + '</p>';
+    coverHtml += '<p style="color:#777">' + esc(WF.t('导出于 {0} · 世界锻造 WorldForge', WF.fmtDate(Date.now()))) + '</p>';
+    addXhtml('cover', WF.t('{0} · 概览', w.name), coverHtml);
 
     /* 大纲章节 */
     try {
       const olData = await WF.db.metaGet('storyOutline_' + wid);
       if (olData && (olData.volumes || []).length) {
-        let oh = '<h1><span class="he-e">📜 </span>故事大纲</h1>';
+        let oh = '<h1><span class="he-e">📜 </span>' + esc(WF.t('故事大纲')) + '</h1>';
         if (olData.synopsis) oh += '<p><em>' + esc(olData.synopsis) + '</em></p>';
         (olData.volumes || []).forEach(function (vol, vi) {
-          oh += '<h2>卷 ' + (vi + 1) + '：' + esc(vol.title || '（未命名卷）') + '</h2>';
+          oh += '<h2>' + esc(WF.t('卷 {0}：{1}', vi + 1, vol.title || WF.t('（未命名卷）'))) + '</h2>';
           (vol.chapters || []).forEach(function (c, ci) {
-            oh += '<h3>' + (vi + 1) + '.' + (ci + 1) + ' ' + esc(c.title || '（未命名章）') + ' [' + esc(c.status || '计划中') + ']</h3>';
-            if (c.outline) oh += '<p><b>细纲：</b>' + esc(c.outline) + '</p>';
+            oh += '<h3>' + (vi + 1) + '.' + (ci + 1) + ' ' + esc(c.title || WF.t('（未命名章）')) + ' [' + esc(WF.t(c.status || '计划中')) + ']</h3>';
+            if (c.outline) oh += '<p><b>' + esc(WF.t('细纲：')) + '</b>' + esc(c.outline) + '</p>';
             if (c.content) oh += md2xhtml(c.content);
           });
         });
-        addXhtml('outline', '故事大纲', oh);
+        addXhtml('outline', WF.t('故事大纲'), oh);
       }
     } catch (e) { /* 大纲缺失不阻塞 */ }
 
@@ -173,36 +174,36 @@
       const list = groups[tp];
       if (!list || !list.length) return;
       const t = { icon: WF.typeIcon ? WF.typeIcon(tp) : '🏷️' };
-      let h = '<h1>' + t.icon + ' ' + esc(tp) + '（' + list.length + '）</h1>';
+      let h = '<h1>' + t.icon + ' ' + esc(WF.typeLabel(tp)) + esc(WF.t('（{0}）', list.length)) + '</h1>';
       list.forEach(function (e) {
         h += '<h2>' + esc(e.name) + '</h2>';
-        if ((e.tags || []).length) h += '<p><em>标签：' + esc(e.tags.join('、')) + '</em></p>';
+        if ((e.tags || []).length) h += '<p><em>' + esc(WF.t('标签：{0}', e.tags.join(WF.t('、')))) + '</em></p>';
         const fk = Object.keys(e.fields || {});
         if (fk.length) {
-          h += '<table>' + fk.map(function (k) { return '<tr><th>' + esc(k) + '</th><td>' + esc(e.fields[k]) + '</td></tr>'; }).join('') + '</table>';
+          h += '<table>' + fk.map(function (k) { return '<tr><th>' + esc(WF.fieldLabel(e.type, k)) + '</th><td>' + esc(e.fields[k]) + '</td></tr>'; }).join('') + '</table>';
         }
         h += md2xhtml(e.body);
         /* 新附件：词表 / 成长日志（v1.0.73） */
         if (Array.isArray(e.lexicon) && e.lexicon.length) {
-          h += '<h3>📖 词表</h3><table>' + e.lexicon.map(function (l) { return '<tr><th>' + esc(l.word) + '</th><td>' + esc(l.meaning || '') + (l.note ? '<br/><small>' + esc(l.note) + '</small>' : '') + '</td></tr>'; }).join('') + '</table>';
+          h += '<h3>' + esc(WF.t('📖 词表')) + '</h3><table>' + e.lexicon.map(function (l) { return '<tr><th>' + esc(l.word) + '</th><td>' + esc(l.meaning || '') + (l.note ? '<br/><small>' + esc(l.note) + '</small>' : '') + '</td></tr>'; }).join('') + '</table>';
         }
         if (Array.isArray(e.growthLog) && e.growthLog.length) {
-          h += '<h3>🌱 成长日志</h3><ul>' + e.growthLog.slice().sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || ''), 'zh', { numeric: true }); }).map(function (g) { return '<li><b>' + esc(g.date || '未记日期') + '</b> — ' + esc(String(g.text || '').replace(/\s+/g, ' ').slice(0, 200)) + '</li>'; }).join('') + '</ul>';
+          h += '<h3>' + esc(WF.t('🌱 成长日志')) + '</h3><ul>' + e.growthLog.slice().sort(function (a, b) { return String(a.date || '').localeCompare(String(b.date || ''), LOC, { numeric: true }); }).map(function (g) { return '<li><b>' + esc(g.date || WF.t('未记日期')) + '</b> — ' + esc(String(g.text || '').replace(/\s+/g, ' ').slice(0, 200)) + '</li>'; }).join('') + '</ul>';
         }
       });
-      addXhtml('type-' + types.indexOf(tp) + '-' + String(tp).length + String(tp).charCodeAt(0), t.icon + ' ' + tp, h);
+      addXhtml('type-' + types.indexOf(tp) + '-' + String(tp).length + String(tp).charCodeAt(0), t.icon + ' ' + WF.typeLabel(tp), h);
     });
 
     /* 关系章节 */
     if (pk.edges.length) {
       const nameOf = {};
       pk.entries.forEach(function (e) { nameOf[e.id] = e.name; });
-      let rh = '<h1><span class="he-e">🔗 </span>关系（' + pk.edges.length + '）</h1><ul>';
+      let rh = '<h1><span class="he-e">🔗 </span>' + esc(WF.t('关系')) + esc(WF.t('（{0}）', pk.edges.length)) + '</h1><ul>';
       pk.edges.forEach(function (x) {
-        rh += '<li>' + esc(nameOf[x.fromId] || x.fromId) + ' ——<b>' + esc(x.label || '关联') + '</b>—— ' + esc(nameOf[x.toId] || x.toId) + '</li>';
+        rh += '<li>' + esc(nameOf[x.fromId] || x.fromId) + ' ——<b>' + esc(x.label || WF.t('关联')) + '</b>—— ' + esc(nameOf[x.toId] || x.toId) + '</li>';
       });
       rh += '</ul>';
-      addXhtml('relations', '关系', rh);
+      addXhtml('relations', WF.t('关系'), rh);
     }
 
     /* ---- EPUB 骨架 ---- */
@@ -222,8 +223,8 @@
       data: strBytes('<?xml version="1.0" encoding="utf-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">' +
         '<dc:identifier id="bookid">urn:uuid:worldforge-' + wid + '</dc:identifier>' +
         '<dc:title>' + esc(w.name) + '</dc:title>' +
-        '<dc:language>zh-CN</dc:language>' +
-        '<dc:creator>世界锻造 WorldForge</dc:creator>' +
+        '<dc:language>' + LANG + '</dc:language>' +
+        '<dc:creator>' + esc(WF.t('世界锻造 WorldForge')) + '</dc:creator>' +
         '<meta property="dcterms:modified">' + new Date().toISOString().replace(/\.\d+Z$/, 'Z') + '</meta>' +
         '</metadata><manifest>' + opfItems + '</manifest><spine>' + opfRefs + '</spine></package>')
     });
@@ -232,13 +233,13 @@
     }).join('');
     files.push({
       name: 'OEBPS/nav.xhtml',
-      data: strBytes('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><meta charset="utf-8"/><title>目录</title></head><body><nav epub:type="toc" id="toc"><h1>目录</h1><ol>' + navLis + '</ol></nav></body></html>')
+      data: strBytes('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><meta charset="utf-8"/><title>' + esc(WF.t('目录')) + '</title></head><body><nav epub:type="toc" id="toc"><h1>' + esc(WF.t('目录')) + '</h1><ol>' + navLis + '</ol></nav></body></html>')
     });
 
     /* mimetype 必须是 ZIP 第一个文件且不压缩（stored 已满足） */
     const ordered = [files.find(function (f) { return f.name === 'mimetype'; })].concat(files.filter(function (f) { return f.name !== 'mimetype'; }));
     const blob = makeZip(ordered);
-    await WF.download((w ? w.name : '世界') + '-' + new Date().toISOString().slice(0, 10) + '.epub', blob);
+    await WF.download(WF.t('{0}-{1}.epub', w ? w.name : WF.t('世界'), new Date().toISOString().slice(0, 10)), blob);
     WF.progress.hide(300);
     WF.toast('EPUB 已导出——可在阅读器 / 手机上阅读', 'ok');
   };

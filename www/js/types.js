@@ -41,6 +41,14 @@
     return (d || WF.TYPES['其他']).color;
   };
 
+  /* Render built-in UI labels in the selected language, but keep custom/unknown names opaque. */
+  WF.isBuiltinType = function (type) {
+    return Object.prototype.hasOwnProperty.call(WF.TYPES, type);
+  };
+  WF.typeLabelHtml = function (type) {
+    return WF.isBuiltinType(type) ? WF.esc(WF.typeLabel(type)) : '<span data-wf-skip>' + WF.esc(type) + '</span>';
+  };
+
   /* ---------- 自定义类型 CRUD（设置页调用） ---------- */
   WF.customTypeList = async function (wid) {
     wid = wid || WF.app.worldId;
@@ -51,9 +59,9 @@
     if (!wid) { WF.toast('请先选择世界', 'warn'); return false; }
     name = String(name || '').trim();
     if (!name) { WF.toast('请填写类型名称', 'warn'); return false; }
-    if (name.length > 8) { WF.toast('类型名不超过 8 个字', 'warn'); return false; }
+    if (name.length > 24) { WF.toast(WF.t('类型名不超过 24 个字符'), 'warn'); return false; }
     const list = await WF.customTypeList(wid);
-    if (WF.TYPES[name] || list.some(function (c) { return c.name === name; })) { WF.toast('类型「' + name + '」已存在', 'warn'); return false; }
+    if (WF.TYPES[name] || list.some(function (c) { return c.name === name; })) { WF.toast(WF.t('类型「{0}」已存在', name), 'warn'); return false; }
     list.push({ name: name, icon: icon || '🏷️', color: color || '#8b90a5' });
     await WF.db.metaSet('customTypes_' + wid, list);
     await WF.refreshTypes(wid);

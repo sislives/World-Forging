@@ -146,6 +146,17 @@ function startLocalServer() {
   });
 }
 
+/* 窗口刚出现时的标题：按首选语言判断，规则与页面的语言判定一致（首选语言里第一个中文或英文）。
+   页面载入后，窗口标题跟随页面自己的 <title>（已按界面语言翻译）。 */
+function systemLang() {
+  const list = app.getPreferredSystemLanguages();
+  for (let i = 0; i < list.length; i++) {
+    const base = String(list[i]).toLowerCase().split('-')[0];
+    if (base === 'zh' || base === 'en') return base;
+  }
+  return 'en';
+}
+
 async function createWindow() {
   try {
     await startLocalServer();
@@ -163,7 +174,7 @@ async function createWindow() {
     height: 920,
     minWidth: 980,
     minHeight: 680,
-    title: '世界锻造',
+    title: systemLang() === 'zh' ? '世界锻造' : 'WorldForge',
     icon: path.join(app.isPackaged ? process.resourcesPath : __dirname, 'build-resources',
       process.platform === 'win32' ? 'worldforge.ico' : 'worldforge-1024.png'),
     backgroundColor: '#12131a',

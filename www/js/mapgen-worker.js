@@ -13,15 +13,14 @@ self.onmessage = function (ev) {
     return WFMapGen.generate(p.mapName, p.locations, p.style, p.seed, p.factions, res2, {
       createCanvas: function (w, h) { return new OffscreenCanvas(w, h); },
       visualStyle: p.visualStyle,
+      lang: p.lang,
       onProgress: function (pc, msg) { self.postMessage({ type: 'progress', p: pc, msg: msg }); }
     });
   };
   var out;
-  try { out = run(false); }
-  catch (e1) {
-    try { out = run(true); }
-    catch (e2) { self.postMessage({ type: 'error', message: String(e2 && e2.message || e2) }); return; }
-  }
+  try { out = run(!!p.res2); }
+  catch (e1) { self.postMessage({ type: 'error', message: String(e1 && e1.message || e1) }); return; }
+  self.postMessage({ type: 'progress', p: 98, msg: '正在编码地图图像…' });
   out.canvas.convertToBlob({ type: 'image/jpeg', quality: 0.84 }).then(function (b) {
     try {
       var fr = new FileReaderSync();

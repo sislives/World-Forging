@@ -1,372 +1,297 @@
-/* ============ 世界锻造 · 灵感板（对标 LegendKeeper Boards / Obsidian Canvas） ============
+/* ============ 世界锻造 · 灵感板 ============
    自由画布：拖拽卡片 + 连线 + 平移缩放 + 持久化。
-   卡片类型：📝 自由笔记 | 📖 条目引用（联动 wiki）| 🏷️ 分组标题
-   连线：SVG 直线，有标签/颜色。 ============ */
+   数据仍为 {id, worldId, name, cards, connections}。 */
 WF.boards = (function () {
-  let cur = null;            /* 当前画布对象 {id, worldId, name, cards, connections} */
+  let cur = null, boards = [], worldId = null, renderSeq = 0;
   let zoom = 1, panX = 0, panY = 0;
-  let dragCard = null;       /* {id, startX, startY, origX, origY, moved} */
-  let panState = null;
-  let selectedCard = null;
-  let connecting = null;     /* {fromId} 连线模式 */
-  const entryCache = {};
-
+  let dragCard = null, panState = null, selectedCard = null, connecting = null;
+  let suppressedClick = null, search = '';
+  const writes = new Map();
   function wid() { return WF.app.worldId; }
-
-  /* ---------- 数据 ---------- */
-  async function load() {
-    const wid2 = wid();
-    if (!wid2) return;
-    const boards = (await WF.db.metaGet('boards_' + wid()) .then(function(v){return v||[];})).filter(function (b) { return b.worldId === wid2; });
-    if (!cur) cur = boards[0] || null;
-  }
-  /* O-249/O-250 工具行事件绑定与刷新 */
-  function bindBoardTools() {
-    if (boardToolBound) return;
-    boardToolBound = true;
-    document.addEventListener('input', function (e2) {
-      if (e2.target.id !== 'board-find') return;
-      const kw2 = e2.target.value.trim().toLowerCase();
-      const box2 = document.getElementById('board-cards');
-      if (!box2) return;
-      let shown2 = 0, total2 = 0;
-      box2.querySelectorAll('.board-card').forEach(function (card2) {
-        const txt2 = (card2.textContent || '').toLowerCase();
-        const ok2 = !kw2 || txt2.indexOf(kw2) !== -1;
-        card2.style.display = ok2 ? '' : 'none';
-        total2++; if (ok2) shown2++;
-      });
-      const cEl = document.getElementById('board-count');
-      if (cEl) cEl.textContent = kw2 ? '命中 ' + shown2 + ' / ' + total2 : '共 ' + total2 + ' 卡';
-    });
-  }
-  async function save() {
-    if (!cur) return;
-    const wid2 = wid();
-    const all = (await WF.db.metaGet('boards_' + wid2)) || [];
-    const idx = all.findIndex(function (b) { return b.id === cur.id; });
-    if (idx >= 0) all[idx] = cur; else all.push(cur);
-    await WF.db.metaSet('boards_' + wid2, all);
-  }
-  async function createBoard(name) {
-    const wid2 = wid();
-    const b = { id: WF.uid(), worldId: wid2, name: name, cards: [], connections: [] };
-    const all = (await WF.db.metaGet('boards_' + wid2)) || [];
-    all.push(b);
-    await WF.db.metaSet('boards_' + wid2, all);
-    cur = b;
-    return b;
-  }
-
-  /* ---------- 渲染 ---------- */
   function esc(s) { return WF.esc(s); }
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  function current(board) { return !!board && board === cur && board.worldId === wid() && worldId === wid(); }
+  function resetInteraction() {
+    if (dragCard && dragCard.el) dragCard.el.style.cursor = '';
+    dragCard = null; panState = null; connecting = null; suppressedClick = null;
+  }
+  function resetBoard() {
+    resetInteraction(); selectedCard = null; search = ''; zoom = 1; panX = 0; panY = 0;
+  }
+  function syncWorld() {
+    if (worldId === wid()) return;
+    worldId = wid(); cur = null; boards = []; resetBoard();
+  }
+  /* 每个世界串行读改写；在 await 前固定身份和快照，不能把旧画板写进新世界。 */
+  function save(board) {
+    if (!board || !board.worldId) return Promise.resolve();
+    const snapshot = clone(board), key = 'boards_' + board.worldId;
+    const pending = (writes.get(key) || Promise.resolve()).catch(function () {}).then(async function () {
+      const all = (await WF.db.metaGet(key)) || [];
+      const idx = all.findIndex(function (b) { return b.id === snapshot.id && b.worldId === snapshot.worldId; });
+      if (idx >= 0) all[idx] = snapshot; else all.push(snapshot);
+      await WF.db.metaSet(key, all);
+    });
+    writes.set(key, pending);
+    pending.then(function () { if (writes.get(key) === pending) writes.delete(key); }, function () {});
+    return pending;
+  }
+  function persist(board) {
+    return save(board).catch(function (err) { WF.toast(String(err && err.message || err), 'error'); });
+  }
+  function transform() {
+    const cnv = document.getElementById('board-canvas');
+    if (cnv) cnv.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')';
+  }
+  function applySearch() {
+    const box = document.getElementById('board-cards');
+    if (!box || !current(cur)) return;
+    const kw = search.trim().toLowerCase();
+    let shown = 0;
+    box.querySelectorAll('.board-card').forEach(function (el) {
+      const c = cur.cards.find(function (item) { return item.id === el.dataset.id; });
+      const visible = !kw || (c && String(c.text || '').toLowerCase().indexOf(kw) !== -1);
+      el.style.display = visible ? '' : 'none';
+      if (visible) shown++;
+    });
+    const count = document.getElementById('board-count');
+    if (count) count.textContent = kw ? WF.t('命中 {0} / {1}', shown, cur.cards.length) : WF.t('共 {0} 卡', cur.cards.length);
+    renderLines();
+  }
 
-  /* O-249/O-250 灵感板工具行（搜索/计数/导出） */
-  let boardToolBound = false;
   async function render() {
+    const seq = ++renderSeq;
+    syncWorld();
+    const requestedWorld = worldId;
     const v = document.getElementById('view-boards');
     if (!v) return;
-    if (!wid()) { v.innerHTML = WF.app.noWorldHtml(); return; }
-    await load();
-    const boards = (await WF.db.metaGet('boards_' + wid()) .then(function(v){return v||[];})).filter(function (b) { return b.worldId === wid(); });
-
-    /* O-249/O-250 工具行（渲染后插入到视图顶部） */
-    const boardToolbarHtml = '<div id="board-toolbar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px">' +
-      '<input id="board-find" class="search-box" placeholder="🔍 搜卡片内容" style="max-width:240px">' +
-      '<span class="e-sub" id="board-count"></span>' +
-      '<span style="flex:1"></span>' +
-      '<button class="btn small" data-action="board-export">📤 导出文本</button>' +
-      '</div>';
+    if (!requestedWorld) { v.innerHTML = WF.app.noWorldHtml(); return; }
+    await (writes.get('boards_' + requestedWorld) || Promise.resolve()).catch(function () {});
+    const loaded = (await WF.db.metaGet('boards_' + requestedWorld)) || [];
+    if (seq !== renderSeq || requestedWorld !== wid()) return;
+    boards = loaded.filter(function (b) { return b.worldId === requestedWorld; }).map(function (b) {
+      return cur && b.id === cur.id ? cur : b;
+    });
+    if (!cur || !boards.some(function (b) { return b.id === cur.id; })) { cur = boards[0] || null; resetBoard(); }
+    resetInteraction();
     let html = '<div class="view-head"><div><h1><span class="he-e">🎨 </span>灵感板</h1>' +
-      '<div class="sub">自由画布——拖拽卡片、画连线、可视化你的世界结构</div></div>' +
-      '<div class="head-actions">';
+      '<div class="sub">自由画布——拖拽卡片、画连线、可视化你的世界结构</div></div><div class="head-actions">';
     if (boards.length) {
       html += '<select id="board-select" data-role="board-select" style="max-width:180px">';
-      boards.forEach(function (b) { html += '<option value="' + b.id + '"' + (cur && cur.id === b.id ? ' selected' : '') + '>' + esc(b.name) + '</option>'; });
+      boards.forEach(function (b) { html += '<option value="' + esc(b.id) + '"' + (cur && cur.id === b.id ? ' selected' : '') + ' data-wf-skip>' + esc(b.name) + '</option>'; });
       html += '</select>';
     }
     html += '<button class="btn primary" data-action="board-create">＋ 新建画板</button>';
     if (cur) html += '<button class="btn" data-action="board-add-card">＋ 卡片</button><button class="btn" data-action="board-add-entry-card">📖 条目卡</button>';
     html += '</div></div>';
-
-    if (!boards.length) {
-      html += '<div class="empty" style="padding-top:100px"><div class="big">🎨</div><p>创建一个画板，开始可视化你的世界。</p><button class="btn primary" data-action="board-create">＋ 新建画板</button></div>';
-      v.innerHTML = html;
+    if (!cur) {
+      v.innerHTML = html + '<div class="empty" style="padding-top:100px"><div class="big">🎨</div><p>创建一个画板，开始可视化你的世界。</p><button class="btn primary" data-action="board-create">＋ 新建画板</button></div>';
       return;
     }
-
-    if (!cur) { cur = boards[0]; }
-    html += '<div class="board-viewport" id="board-viewport">' +
-      '<div class="board-canvas" id="board-canvas">' +
-      '<svg class="board-connections" id="board-lines"></svg>' +
-      '<div class="board-cards" id="board-cards"></div>' +
-      '</div></div>';
-
-    /* 卡片选择侧栏 */
-    if (selectedCard) {
-      const sc = cur.cards.find(function (c) { return c.id === selectedCard; });
-      if (sc) {
-        html += '<div class="board-sidepanel">' +
-          '<div class="box-label">卡片</div>' +
-          '<textarea class="board-card-text" id="board-card-text" rows="4" placeholder="输入内容…">' + esc(sc.text) + '</textarea>' +
-          '<label class="dlg-label">颜色 <input type="color" id="board-card-color" value="' + (sc.color || '#7c6cff') + '"></label>' +
-          (sc.entryId ? '<p class="e-sub">📖 关联：' + esc(sc.text) + '</p>' : '') +
-          '<div style="display:flex;gap:6px;margin-top:8px">' +
-          '<button class="btn small" data-action="board-card-connect" data-id="' + sc.id + '">🔗 连线到…</button>' +
-          '<button class="btn small danger" data-action="board-card-del" data-id="' + sc.id + '">🗑️ 删除</button>' +
-          '</div></div>';
-      }
+    const board = cur;
+    html += '<div id="board-toolbar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px">' +
+      '<input id="board-find" class="search-box" placeholder="🔍 搜卡片内容" style="max-width:240px" value="' + esc(search) + '">' +
+      '<span class="e-sub" id="board-count"></span><span style="flex:1"></span><button class="btn small" data-action="board-export">📤 导出文本</button></div>' +
+      '<div class="board-viewport" id="board-viewport"><div class="board-canvas" id="board-canvas">' +
+      '<svg class="board-connections" id="board-lines"></svg><div class="board-cards" id="board-cards"></div></div></div>';
+    const sc = board.cards.find(function (c) { return c.id === selectedCard; });
+    if (sc) {
+      html += '<div class="board-sidepanel"><div class="box-label">卡片</div>' +
+        '<textarea class="board-card-text" id="board-card-text" data-wf-skip rows="4" placeholder="输入内容…">' + esc(sc.text) + '</textarea>' +
+        '<label class="dlg-label">颜色 <input type="color" id="board-card-color" value="' + esc(sc.color || '#7c6cff') + '"></label>' +
+        (sc.entryId ? '<p class="e-sub">📖 关联：<span data-wf-skip>' + esc(sc.text) + '</span></p>' : '') +
+        '<div style="display:flex;gap:6px;margin-top:8px"><button class="btn small" data-action="board-card-connect" data-id="' + esc(sc.id) + '">🔗 连线到…</button>' +
+        '<button class="btn small danger" data-action="board-card-del" data-id="' + esc(sc.id) + '">🗑️ 删除</button></div></div>';
     }
-
     v.innerHTML = html;
-    /* O-249 工具行插入 + 绑定 + 计数 */
-    v.insertAdjacentHTML('afterbegin', boardToolbarHtml);
-    bindBoardTools();
-    try {
-      const cEl2 = document.getElementById('board-count');
-      if (cEl2 && cur) cEl2.textContent = '共 ' + (cur.cards || []).length + ' 卡';
-    } catch (e2) { /* 忽略 */ }
-
-    /* 缩放/平移绑定 */
+    renderCards(); applySearch(); transform();
     const vp = document.getElementById('board-viewport');
     const cnv = document.getElementById('board-canvas');
-    if (!vp || !cnv) {
-      const cEl3 = document.getElementById('board-count');
-      if (cEl3 && cur) cEl3.textContent = '共 ' + (cur.cards || []).length + ' 卡';
-      return;
-    }
-
-    cnv.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')';
-
-    /* 渲染卡片 */
-    renderCards();
-    renderLines();
-
-    /* 缩放 */
+    const live = function () { return seq === renderSeq && current(board); };
     vp.addEventListener('wheel', function (e) {
+      if (!live()) return;
       e.preventDefault();
+      const rect = vp.getBoundingClientRect(), oldZoom = zoom;
       zoom = WF.clamp(zoom * (e.deltaY < 0 ? 1.1 : 0.9), 0.2, 3);
-      cnv.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')';
-      renderLines();
+      panX = e.clientX - rect.left - (e.clientX - rect.left - panX) * zoom / oldZoom;
+      panY = e.clientY - rect.top - (e.clientY - rect.top - panY) * zoom / oldZoom;
+      transform();
     }, { passive: false });
-
-    /* 平移 */
     vp.addEventListener('pointerdown', function (e) {
-      if (e.target.closest('.board-card') || e.target.closest('.board-conn-hit')) return;
-      panState = { x: e.clientX - panX, y: e.clientY - panY };
-    });
-    vp.addEventListener('pointermove', function (e) {
-      if (!panState) return;
-      panX = e.clientX - panState.x;
-      panY = e.clientY - panState.y;
-      cnv.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')';
-      renderLines();
-    });
-    document.addEventListener('pointerup', function () { panState = null; });
-
-    /* 双击空白创建卡片 */
-    vp.addEventListener('dblclick', function (e) {
-      if (e.target.closest('.board-card')) return;
-      const rect = cnv.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / zoom;
-      const y = (e.clientY - rect.top) / zoom;
-      createCard(x, y, '', '#7c6cff', 'note');
-    });
-
-    /* 卡片拖拽 */
-    cnv.addEventListener('pointerdown', function (e) {
-      const card = e.target.closest('.board-card');
-      if (!card) return;
-      const id = card.dataset.id;
-      const c = cur.cards.find(function (x) { return x.id === id; });
-      if (!c) return;
-      dragCard = { id: id, startX: e.clientX, startY: e.clientY, origX: c.x, origY: c.y, moved: false, el: card };
-      card.style.cursor = 'grabbing';
-    });
-    document.addEventListener('pointermove', function (e) {
-      if (!dragCard) return;
-      const dx = (e.clientX - dragCard.startX) / zoom;
-      const dy = (e.clientY - dragCard.startY) / zoom;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragCard.moved = true;
-      const c = cur.cards.find(function (x) { return x.id === dragCard.id; });
-      if (!c) return;
-      c.x = dragCard.origX + dx;
-      c.y = dragCard.origY + dy;
-      const el = document.querySelector('.board-card[data-id="' + dragCard.id + '"]');
-      if (el) { el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; }
-      renderLines();
-    });
-    document.addEventListener('pointerup', function () {
-      if (dragCard) {
-        if (dragCard.moved) save();
-        if (dragCard.el) dragCard.el.style.cursor = '';
-        dragCard = null;
+      if (!live() || (e.button != null && e.button !== 0)) return;
+      suppressedClick = null;
+      const el = e.target.closest('.board-card');
+      if (el) {
+        if (connecting) return;
+        const card = board.cards.find(function (c) { return c.id === el.dataset.id; });
+        if (!card) return;
+        dragCard = { board: board, id: card.id, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origX: card.x, origY: card.y, moved: false, el: el };
+        el.style.cursor = 'grabbing';
+      } else {
+        panState = { board: board, pointerId: e.pointerId, x: e.clientX - panX, y: e.clientY - panY };
       }
     });
-
-    /* 角色选择 */
-    const sel = document.getElementById('board-select');
-    if (sel) sel.addEventListener('change', function () {
-      cur = boards.find(function (b) { return b.id === sel.value; }) || null;
-      panX = 0; panY = 0; zoom = 1;
-      selectedCard = null;
-      render();
+    vp.addEventListener('dblclick', function (e) {
+      if (!live() || e.target.closest('.board-card')) return;
+      const rect = vp.getBoundingClientRect();
+      createCard(board, (e.clientX - rect.left - panX) / zoom, (e.clientY - rect.top - panY) / zoom, '', '#7c6cff', 'note');
     });
-
-    /* 文本编辑 */
+    const sel = document.getElementById('board-select');
+    sel.addEventListener('change', function () { if (live()) WF.actions['board-select'](sel); });
+    document.getElementById('board-find').addEventListener('input', function (e) { if (live()) { search = e.target.value; applySearch(); } });
     const textEl = document.getElementById('board-card-text');
-    if (textEl) textEl.addEventListener('input', WF.debounce(function () {
-      const c = cur.cards.find(function (x) { return x.id === selectedCard; });
-      if (!c) return;
-      c.text = textEl.value;
-      save();
-      const el2 = document.querySelector('.board-card[data-id="' + selectedCard + '"] .board-card-body');
-      if (el2) el2.textContent = textEl.value;
-    }, 300));
+    if (textEl) textEl.addEventListener('input', function () {
+      if (!live() || !sc) return;
+      sc.text = textEl.value;
+      /* 不延迟读取可变的 selectedCard/cur；每次输入即生成持久化快照。 */
+      persist(board);
+      const el = Array.from(cnv.querySelectorAll('.board-card')).find(function (c) { return c.dataset.id === sc.id; });
+      if (el) el.querySelector('.board-card-body').textContent = sc.text;
+      applySearch();
+    });
     const colorEl = document.getElementById('board-card-color');
     if (colorEl) colorEl.addEventListener('input', function () {
-      const c = cur.cards.find(function (x) { return x.id === selectedCard; });
-      if (!c) return;
-      c.color = colorEl.value;
-      save();
-      const el2 = document.querySelector('.board-card[data-id="' + selectedCard + '"]');
-      if (el2) el2.style.borderColor = colorEl.value;
-    });
-
-    /* Esc 取消选择 */
-    document.addEventListener('keydown', function boardEsc(e) {
-      if (e.key === 'Escape' && selectedCard && document.getElementById('view-boards')) {
-        selectedCard = null;
-        render();
-      }
-      if (document.getElementById('view-boards')) {
-        document.removeEventListener('keydown', boardEsc);
-      }
+      if (!live() || !sc) return;
+      sc.color = colorEl.value; persist(board); renderCards(); applySearch();
     });
   }
 
   function renderCards() {
     const box = document.getElementById('board-cards');
-    if (!box || !cur) return;
-    box.innerHTML = (cur.cards || []).map(function (c) {
-      const isSel = c.id === selectedCard;
-      return '<div class="board-card' + (isSel ? ' selected' : '') + '" data-id="' + c.id + '" data-action="board-card-click" style="left:' + c.x + 'px;top:' + c.y + 'px;width:' + (c.w || 160) + 'px;min-height:' + (c.h || 60) + 'px;border-color:' + (c.color || '#7c6cff') + '">' +
-        '<div class="board-card-body">' + esc(c.text || '（空）') + '</div>' +
-        '</div>';
+    if (!box || !current(cur)) return;
+    box.innerHTML = cur.cards.map(function (c) {
+      return '<div class="board-card' + (c.id === selectedCard ? ' selected' : '') + '" data-id="' + esc(c.id) + '" data-action="board-card-click" style="left:' + c.x + 'px;top:' + c.y + 'px;width:' + (c.w || 160) + 'px;min-height:' + (c.h || 60) + 'px;border-color:' + esc(c.color || '#7c6cff') + '">' +
+        '<div class="board-card-body" data-wf-skip>' + esc(c.text || WF.t('（空）')) + '</div></div>';
     }).join('');
-    /* 条目卡用 entryCache 的类型着色 */
-    box.querySelectorAll('.board-card').forEach(function (el) {
-      el.addEventListener('click', function () {
-        selectedCard = el.dataset.id;
-        render();
-      });
-    });
   }
-
   function renderLines() {
     const svg = document.getElementById('board-lines');
-    if (!svg || !cur) return;
-    let sh = '';
-    (cur.connections || []).forEach(function (conn) {
+    if (!svg || !current(cur)) return;
+    const kw = search.trim().toLowerCase();
+    function visible(c) { return c && (!kw || String(c.text || '').toLowerCase().indexOf(kw) !== -1); }
+    let html = '';
+    cur.connections.forEach(function (conn) {
       const from = cur.cards.find(function (c) { return c.id === conn.from; });
       const to = cur.cards.find(function (c) { return c.id === conn.to; });
-      if (!from || !to) return;
-      const x1 = from.x + (from.w || 160) / 2, y1 = from.y + 30;
-      const x2 = to.x + (to.w || 160) / 2, y2 = to.y + 30;
-      sh += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (conn.color || '#7c6cff') + '" stroke-width="2" opacity="0.6"/>';
-      if (conn.label) {
-        const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-        sh += '<text x="' + mx + '" y="' + (my - 5) + '" text-anchor="middle" fill="#8b90a5" font-size="11">' + esc(conn.label) + '</text>';
-      }
+      if (!visible(from) || !visible(to)) return;
+      const x1 = from.x + (from.w || 160) / 2, y1 = from.y + (from.h || 60) / 2;
+      const x2 = to.x + (to.w || 160) / 2, y2 = to.y + (to.h || 60) / 2;
+      html += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + esc(conn.color || '#7c6cff') + '" stroke-width="2" opacity="0.6"/>';
+      if (conn.label) html += '<text data-wf-skip x="' + (x1 + x2) / 2 + '" y="' + ((y1 + y2) / 2 - 5) + '" text-anchor="middle" fill="#8b90a5" font-size="11">' + esc(conn.label) + '</text>';
     });
-    /* 连线模式预览 */
     if (connecting) {
       const from = cur.cards.find(function (c) { return c.id === connecting.fromId; });
-      if (from) sh += '<circle cx="' + (from.x + 80) + '" cy="' + (from.y + 30) + '" r="6" fill="#f59e0b" opacity="0.8"/>';
+      if (from) html += '<circle cx="' + (from.x + (from.w || 160) / 2) + '" cy="' + (from.y + (from.h || 60) / 2) + '" r="6" fill="#f59e0b"/>';
     }
-    svg.innerHTML = sh;
-    svg.setAttribute('width', '5000');
-    svg.setAttribute('height', '5000');
+    svg.innerHTML = html; svg.setAttribute('width', '5000'); svg.setAttribute('height', '5000');
   }
+  /* 文档级监听器只注册一次；重绘/切世界不再累积拖拽写入。 */
+  document.addEventListener('pointermove', function (e) {
+    if (panState && e.pointerId === panState.pointerId) {
+      if (!current(panState.board)) { resetInteraction(); return; }
+      panX = e.clientX - panState.x; panY = e.clientY - panState.y; transform();
+    }
+    if (!dragCard || e.pointerId !== dragCard.pointerId) return;
+    if (!current(dragCard.board)) { resetInteraction(); return; }
+    const dx = (e.clientX - dragCard.startX) / zoom, dy = (e.clientY - dragCard.startY) / zoom;
+    if (!dragCard.moved && Math.abs(dx) <= 3 && Math.abs(dy) <= 3) return;
+    dragCard.moved = true;
+    const card = dragCard.board.cards.find(function (c) { return c.id === dragCard.id; });
+    if (!card) return;
+    card.x = dragCard.origX + dx; card.y = dragCard.origY + dy;
+    dragCard.el.style.left = card.x + 'px'; dragCard.el.style.top = card.y + 'px'; renderLines();
+  });
+  function endPointer(e) {
+    if (panState && e.pointerId === panState.pointerId) panState = null;
+    if (!dragCard || e.pointerId !== dragCard.pointerId) return;
+    const drag = dragCard; dragCard = null; drag.el.style.cursor = '';
+    if (drag.moved) { suppressedClick = drag.id; persist(drag.board); }
+  }
+  document.addEventListener('pointerup', endPointer);
+  document.addEventListener('pointercancel', endPointer);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !current(cur) || (!selectedCard && !connecting)) return;
+    selectedCard = null; resetInteraction(); render();
+  });
 
-  /* ---------- 卡片 CRUD ---------- */
-  async function createCard(x, y, text, color, type, entryId) {
-    if (!cur) return;
+  async function createCard(board, x, y, text, color, type, entryId) {
+    if (!current(board)) return;
     const card = { id: WF.uid(), x: Math.round(x), y: Math.round(y), w: 160, h: 60, type: type || 'note', text: text || '', color: color || '#7c6cff', entryId: entryId || null };
-    cur.cards.push(card);
-    selectedCard = card.id;
-    await save();
-    render();
+    board.cards.push(card); selectedCard = card.id;
+    await persist(board);
+    if (current(board)) await render();
     return card;
   }
-
-  /* ---------- 动作 ---------- */
   WF.action('board-create', async function () {
-    const res = await WF.openFormModal({
-      title: '🎨 新建画板',
-      fields: [{ name: 'name', label: '画板名称', required: true, placeholder: '例如：势力关系图 / 主线流程' }],
-      submitText: '创建'
+    syncWorld();
+    const requestedWorld = wid();
+    if (!requestedWorld) return;
+    const res = await WF.openFormModal({ title: '🎨 新建画板', fields: [{ name: 'name', label: '画板名称', required: true, placeholder: '例如：势力关系图 / 主线流程' }], submitText: '创建' });
+    if (!res || requestedWorld !== wid()) return;
+    const board = { id: WF.uid(), worldId: requestedWorld, name: res.name, cards: [], connections: [] };
+    cur = board; resetBoard();
+    await persist(board);
+    if (current(board)) await render();
+  });
+  WF.action('board-select', function (el) {
+    if (worldId !== wid()) return;
+    const board = boards.find(function (b) { return b.id === el.value && b.worldId === wid(); });
+    if (!board || board === cur) return;
+    cur = board; resetBoard(); return render();
+  });
+  WF.action('board-export', function () {
+    if (!current(cur)) return;
+    const board = clone(cur);
+    const lines = [board.name, ''];
+    board.cards.forEach(function (c) { lines.push(c.text || '', ''); });
+    board.connections.forEach(function (c) {
+      const from = board.cards.find(function (card) { return card.id === c.from; });
+      const to = board.cards.find(function (card) { return card.id === c.to; });
+      if (from && to) lines.push(from.text + ' → ' + to.text + (c.label ? ' (' + c.label + ')' : ''));
     });
-    if (!res) return;
-    await createBoard(res.name);
-    render();
+    return WF.download((board.name || WF.t('灵感板')).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') + '.txt', lines.join('\n'), 'text/plain;charset=utf-8');
   });
-
-  WF.action('board-add-card', async function () {
-    if (!cur) return;
-    await createCard(100 + Math.random() * 200, 100 + Math.random() * 200, '新卡片', '#7c6cff', 'note');
-  });
-
+  WF.action('board-add-card', function () { return createCard(cur, 100 + Math.random() * 200, 100 + Math.random() * 200, '新卡片', '#7c6cff', 'note'); });
   WF.action('board-add-entry-card', async function () {
-    if (!cur) return;
+    const board = cur;
+    if (!current(board)) return;
     const es = await WF.db.peekRaw('entries');
-    const mine = es.filter(function (e) { return e.worldId === wid(); });
-    const res = await WF.openFormModal({
-      title: '📖 添加条目卡',
-      fields: [{ name: 'entry', label: '选择条目', type: 'select', required: true, options: mine.map(function (e) { return { value: e.id, label: e.type + ' · ' + e.name }; }) }],
-      submitText: '添加'
-    });
-    if (!res) return;
+    if (!current(board)) return;
+    const mine = es.filter(function (e) { return e.worldId === board.worldId; });
+    const res = await WF.openFormModal({ title: '📖 添加条目卡', fields: [{ name: 'entry', label: '选择条目', type: 'select', required: true, options: mine.map(function (e) { return { value: e.id, label: e.type + ' · ' + e.name }; }) }], submitText: '添加' });
+    if (!res || !current(board)) return;
     const en = mine.find(function (e) { return e.id === res.entry; });
-    if (!en) return;
-    await createCard(100 + Math.random() * 300, 100 + Math.random() * 200, en.name, (WF.typeColor(en.type) || '#7c6cff'), 'entry', en.id);
+    if (en) return createCard(board, 100 + Math.random() * 300, 100 + Math.random() * 200, en.name, WF.typeColor(en.type) || '#7c6cff', 'entry', en.id);
   });
-
+  WF.action('board-card-click', async function (el) {
+    const board = cur;
+    if (!current(board)) return;
+    const id = el.dataset.id;
+    if (suppressedClick === id) { suppressedClick = null; return; }
+    if (!board.cards.some(function (c) { return c.id === id; })) return;
+    if (connecting) {
+      const fromId = connecting.fromId; connecting = null;
+      if (id !== fromId && board.cards.some(function (c) { return c.id === fromId; }) && !board.connections.some(function (c) { return c.from === fromId && c.to === id; })) {
+        board.connections.push({ id: WF.uid(), from: fromId, to: id, label: '', color: '#7c6cff' });
+        await persist(board);
+      }
+      if (!current(board)) return;
+    }
+    selectedCard = id; return render();
+  });
   WF.action('board-card-del', async function () {
-    if (!cur || !selectedCard) return;
-    cur.cards = cur.cards.filter(function (c) { return c.id !== selectedCard; });
-    cur.connections = cur.connections.filter(function (c) { return c.from !== selectedCard && c.to !== selectedCard; });
-    selectedCard = null;
-    await save();
-    render();
+    const board = cur, id = selectedCard;
+    if (!current(board) || !id) return;
+    board.cards = board.cards.filter(function (c) { return c.id !== id; });
+    board.connections = board.connections.filter(function (c) { return c.from !== id && c.to !== id; });
+    selectedCard = null; connecting = null;
+    await persist(board);
+    if (current(board)) return render();
   });
-
   WF.action('board-card-connect', function () {
-    if (!selectedCard) return;
-    connecting = { fromId: selectedCard };
+    if (!current(cur) || !selectedCard) return;
+    connecting = { fromId: selectedCard }; renderLines();
     WF.toast('点击另一张卡片完成连线', 'ok');
-    /* 下一张卡片点击时完成连线 */
-    const handler = async function (e) {
-      const card = e.target.closest && e.target.closest('.board-card');
-      document.removeEventListener('click', handler);
-      if (!card || !connecting) { connecting = null; return; }
-      const toId = card.dataset.id;
-      if (toId === connecting.fromId) { connecting = null; return; }
-      if (!cur) return;
-      cur.connections.push({ id: WF.uid(), from: connecting.fromId, to: toId, label: '', color: '#7c6cff' });
-      await save();
-      connecting = null;
-      selectedCard = null;
-      render();
-    };
-    setTimeout(function () { document.addEventListener('click', handler); }, 100);
   });
-
   return { render: render };
 })();
-
-/* 侧栏视图切换支持 */
-if (typeof WF !== 'undefined' && WF.app) {
-  /* boards.js 在 app.js 之后加载时此段不执行（app.js 已定义 show），
-     需要在 app.js 的 switch 里加 boards case。此处仅导出 render。 */
-}

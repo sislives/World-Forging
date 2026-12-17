@@ -14,6 +14,35 @@
     };
   }
 
+/* 分享页里的界面文字：按导出时的界面语言写进文件。
+   「X：{0}」这类带空位的词条传空值，得到冒号后带一个空格的英文前缀（Value after change: ）。 */
+function shareLabels(p) {
+  const pre = function (s) { return WF.t(s, ''); };
+  const fieldNames = Object.create(null);
+  Object.keys(WF.FIELDS).forEach(function (type) {
+    const names = fieldNames[type] = Object.create(null);
+    WF.FIELDS[type].forEach(function (f) { names[f[0]] = WF.t(f[0]); });
+  });
+  const custom = (p.meta || []).find(function (m) { return m.key === 'customTypes_' + p.world.id; });
+  (custom && Array.isArray(custom.value) ? custom.value : []).forEach(function (type) {
+    if (type && type.name) delete fieldNames[type.name];
+  });
+  return {
+    page: { lang: WF.lang === 'zh' ? 'zh-CN' : 'en', title: WF.t('世界分享页') },
+    searchKeys: WF.t('价值沿革\t变更后价值\t兑换对象/比价\t触发事件\t说明'),
+    currencyHistory: WF.t('价值沿革'),
+    currentValue: pre('当前价值（按事件日期）：{0}'),
+    noEvent: WF.t('关联事件不可用'), noDate: WF.t('未定日期'), noLogDate: WF.t('未记日期'),
+    valueAfter: pre('变更后价值：{0}'), exchange: pre('兑换对象/比价：{0}'), note: pre('说明：{0}'), aliases: pre('别名：{0}'),
+    lexicon: WF.t('📖 词表（'), growth: WF.t('🌱 成长日志（'), secrets: WF.t('🤫 伏笔 / 机密（'), rels: WF.t('🕸️ 关系（'), maps: WF.t('🗺️ 地图（'),
+    untitled: WF.t('未命名'), updated: pre('更新于 {0}'), world: WF.t('世界'),
+    summary: WF.t('📖 {0} 条目 · 🕸️ {1} 关系 · 🗺️ {2} 地图', p.entries.length, p.edges.length, p.maps.length),
+    footer: WF.t('由 世界锻造 WorldForge 导出 · 本页为只读分享，数据全部内嵌于文件'), theme: WF.t('切换深浅色'),
+    search: WF.t('🔍 搜索条目…'), empty: WF.t('左侧选择一个条目开始浏览'), noMatch: WF.t('没有匹配的条目'),
+    markers: WF.t('标记'), linked: WF.t('关联条目'), fields: fieldNames
+  };
+}
+
 WF.exportWorldHtml = async function (worldId) {
   const wid = worldId || WF.app.worldId;
   if (!wid) { WF.toast('请先选择一个世界', 'warn'); return; }
@@ -24,13 +53,17 @@ WF.exportWorldHtml = async function (worldId) {
   const events = WF.wiki.eventIndex(p.entries);
   const custom = (p.meta || []).find(function (m) { return m.key === 'customTypes_' + wid; });
   const builtInTypes = Object.keys(WF.TYPES).map(function (name) {
-    return { name: name, icon: WF.TYPES[name].icon, color: WF.TYPES[name].color };
+    return { name: name, icon: WF.TYPES[name].icon, color: WF.TYPES[name].color, en: WF.t(name) };
   });
+  const customTypes = (custom && Array.isArray(custom.value) ? custom.value : []).filter(Boolean);
   const data = {
     world: p.world,
-    types: (custom && Array.isArray(custom.value) ? custom.value : []).filter(Boolean).map(function (type) {
-      return { name: type.name, icon: type.icon, color: type.color };
-    }).concat(builtInTypes),
+    /* 分享页是独立文件，打开时不再经过界面翻译：导出时把界面文字按当前语言写进去 */
+    labels: shareLabels(p),
+    locale: WF.locale(),
+    types: builtInTypes.concat(customTypes.map(function (type) {
+      return { name: type.name, icon: type.icon, color: type.color, en: type.name };
+    })),
     entries: p.entries.map(function (e) {
       const history = WF.wiki.currencyHistory(e, events);
       const item = { id: e.id, name: e.name, type: e.type || '其他', tags: e.tags || [], fields: e.fields || {}, body: e.body || '', cover: coverBudget(e.cover), favorite: !!e.favorite, updatedAt: e.updatedAt,
@@ -54,16 +87,17 @@ WF.exportWorldHtml = async function (worldId) {
     edges: (p.edges || []).map(function (x) { return { fromId: x.fromId, toId: x.toId, label: x.label || '关联' }; })
   };
   const json = JSON.stringify(data).replace(/</g, '\\u003c');
-  const html = viewerHtml(json);
+  const html = viewerHtml(json, data.labels.page);
   WF.progress.hide(300);
-  WF.download((p.world ? p.world.name : '世界') + '-分享页.html', html, 'text/html');
+  WF.download(WF.t('{0}-分享页.html', p.world ? p.world.name : WF.t('世界')), html, 'text/html');
   WF.toast('分享页已导出——发给朋友双击就能看', 'ok');
 };
 
-function viewerHtml(json) {
-  return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n' +
-    '<meta name="viewport" content="width=device-width,initial-scale=1">\n' +
-    '<title>世界分享页</title>\n<style>\n' + VIEWER_CSS + '</style>\n<style>body.light{filter:invert(1) hue-rotate(180deg)}body.light img,body.light svg{filter:invert(1) hue-rotate(180deg)}.tbtn{background:none;border:1px solid currentColor;border-radius:6px;padding:2px 8px;cursor:pointer;color:inherit;font-size:12px;margin-right:8px}</style>\n</head>\n<body>\n' +
+function viewerHtml(json, page) {
+  const htmlEsc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  page = page || { lang: 'zh-CN', title: '世界分享页' };
+  return '<!DOCTYPE html>\n<html lang="' + htmlEsc(page.lang) + '">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n' +
+    '<title>' + htmlEsc(page.title) + '</title>\n<style>\n' + VIEWER_CSS + '</style>\n<style>body.light{filter:invert(1) hue-rotate(180deg)}body.light img,body.light svg{filter:invert(1) hue-rotate(180deg)}.tbtn{background:none;border:1px solid currentColor;border-radius:6px;padding:2px 8px;cursor:pointer;color:inherit;font-size:12px;margin-right:8px}</style>\n</head>\n<body>\n' +
     '<div id="app"></div>\n<script>\nvar DATA = ' + json + ';\n' + VIEWER_JS + '\n</script>\n</body>\n</html>';
 }
 
@@ -130,9 +164,10 @@ var VIEWER_CSS = [
 
 var VIEWER_JS = [
   '(function () {',
+  '  var L = DATA.labels, LOC = DATA.locale || "zh-CN";',
   '  var TYPES = Object.create(null);',
-  '  DATA.types.forEach(function (t) { TYPES[t.name] = [esc(t.icon || "📌"), /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#94a3b8"]; });',
-  '  function tp(t) { return TYPES[t] || TYPES["其他"]; }',
+  '  DATA.types.forEach(function (t) { TYPES[t.name] = [esc(t.icon || "📌"), /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#94a3b8", esc(t.en || t.name)]; });',
+  '  function tp(t) { return TYPES[t] || ["📌", "#94a3b8", esc(t || TYPES["其他"][2])]; }',
   '  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"\']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;" }[c]; }); }',
   '  var byId = Object.create(null), byName = Object.create(null);',
   '  DATA.entries.forEach(function (e) { byId[e.id] = e; byName[e.name] = e; });',
@@ -186,7 +221,7 @@ var VIEWER_JS = [
   '    if (inQuote) out.push("</blockquote>");',
   '    return out.join("");',
   '  }',
-  '  function fmtDate(ts) { try { return new Date(ts).toLocaleDateString("zh-CN"); } catch (e) { return ""; } }',
+  '  function fmtDate(ts) { try { return new Date(ts).toLocaleDateString(LOC); } catch (e) { return ""; } }',
   '  /* ---------- 渲染 ---------- */',
   '  var searchIndex = new Map(DATA.entries.map(function (e) {',
   '    var fields = Object.keys(e.fields).map(function (key) { return key + " " + e.fields[key]; });',
@@ -194,7 +229,7 @@ var VIEWER_JS = [
   '      var event = row.eventId == null ? null : byId[row.eventId];',
   '      return [row.date, event && event.name, row.value, row.exchange, row.note].join(" ");',
   '    });',
-  '    if (history.length) history.unshift("价值沿革 变更后价值 兑换对象/比价 触发事件 说明");',
+  '    if (history.length) history.unshift(L.searchKeys);',
   '    return [e.id, [e.name, e.tags.join(" "), e.body].concat(fields, history).join(" ").toLowerCase()];',
   '  }));',
   '  function renderList(q) {',
@@ -205,80 +240,81 @@ var VIEWER_JS = [
   '    });',
   '    var html = "";',
   '    Object.keys(groups).sort(function (a, b) { return groups[b].length - groups[a].length; }).forEach(function (t) {',
-  '      html += \'<div class="egroup">\' + tp(t)[0] + " " + esc(t) + " · " + groups[t].length + "</div>";',
+  '      html += \'<div class="egroup">\' + tp(t)[0] + " " + tp(t)[2] + " · " + groups[t].length + "</div>";',
   '      groups[t].forEach(function (e) {',
   '        html += \'<div class="eitem\' + (e.id === sel ? " on" : "") + \'" data-open="\' + esc(e.id) + \'"><span class="dot" style="background:\' + tp(e.type)[1] + \'"></span><span class="nm">\' + esc(e.name) + "</span></div>";',
   '      });',
   '    });',
-  '    return html || \'<div class="egroup">没有匹配的条目</div>\';',
+  '    return html || \'<div class="egroup">\' + esc(L.noMatch) + "</div>";',
   '  }',
   '  function renderCurrencyHistory(e) {',
   '    if (!(e.currencyHistory || []).length) return "";',
-  '    var html = \'<section class="currency-history"><h2 class="sec">价值沿革</h2>\';',
-  '    if (e.latestCurrencyValue) html += "<p>当前价值（按事件日期）：<strong>" + esc(e.latestCurrencyValue) + "</strong></p>";',
+  '    var html = \'<section class="currency-history"><h2 class="sec">\' + esc(L.currencyHistory) + "</h2>";',
+  '    if (e.latestCurrencyValue) html += "<p>" + esc(L.currentValue) + "<strong>" + esc(e.latestCurrencyValue) + "</strong></p>";',
   '    return html + "<ul>" + e.currencyHistory.map(function (row) {',
   '      var event = row.eventId == null ? null : byId[row.eventId];',
-  '      var eventLink = event ? \'<button type="button" class="wikilink" data-goto="\' + esc(event.id) + \'">\' + esc(event.name) + "</button>" : "关联事件不可用";',
-  '      return "<li>" + esc(row.date || "未定日期") + " · " + eventLink + " · <strong>变更后价值：" + esc(row.value) + "</strong>" +',
-  '        (row.exchange ? "<div>兑换对象/比价：" + esc(row.exchange) + "</div>" : "") +',
-  '        (row.note ? \'<div class="currency-note">说明：\' + esc(row.note) + "</div>" : "") + "</li>";',
+  '      var eventLink = event ? \'<button type="button" class="wikilink" data-goto="\' + esc(event.id) + \'">\' + esc(event.name) + "</button>" : esc(L.noEvent);',
+  '      return "<li>" + esc(row.date || L.noDate) + " · " + eventLink + " · <strong>" + esc(L.valueAfter) + esc(row.value) + "</strong>" +',
+  '        (row.exchange ? "<div>" + esc(L.exchange) + esc(row.exchange) + "</div>" : "") +',
+  '        (row.note ? \'<div class="currency-note">\' + esc(L.note) + esc(row.note) + "</div>" : "") + "</li>";',
   '    }).join("") + "</ul></section>";',
   '  }',
   '  function renderDetail() {',
   '    var e = byId[sel];',
-  '    if (!e) return \'<div class="empty"><p>左侧选择一个条目开始浏览</p></div>\';',
+  '    if (!e) return \'<div class="empty"><p>\' + esc(L.empty) + "</p></div>";',
   '    var t = tp(e.type), html = "";',
   '    if (e.cover) html += \'<img class="cover" src="\' + e.cover + \'" alt="">\';',
-  '    html += \'<div class="ttl">\' + esc(e.name) + \'<span class="badge" style="background:\' + t[1] + \'">\' + t[0] + " " + esc(e.type) + "</span>" + (e.favorite ? "⭐" : "") + "</div>";',
+  '    html += \'<div class="ttl">\' + esc(e.name) + \'<span class="badge" style="background:\' + t[1] + \'">\' + t[0] + " " + t[2] + "</span>" + (e.favorite ? "⭐" : "") + "</div>";',
   '    if ((e.tags || []).length) html += \'<div class="tags">\' + e.tags.map(function (tg) { return \'<span class="tag"># \' + esc(tg) + "</span>"; }).join("") + "</div>";',
-  '    if (Array.isArray(e.aliases) && e.aliases.length) html += "<p>别名：" + e.aliases.map(esc).join(" / ") + "</p>";',
+  '    if (Array.isArray(e.aliases) && e.aliases.length) html += "<p>" + esc(L.aliases) + e.aliases.map(esc).join(" / ") + "</p>";',
   '    var fk = Object.keys(e.fields).filter(function (key) {',
   '      return e.type !== "货币" || key !== "当前价值" || String(e.fields[key] == null ? "" : e.fields[key]).trim();',
   '    });',
   '    if (fk.length) {',
   '      html += \'<table class="ftable">\';',
-  '      fk.forEach(function (k) { html += "<tr><td>" + esc(k) + "</td><td>" + esc(e.fields[k]) + "</td></tr>"; });',
+  '      var names = Object.prototype.hasOwnProperty.call(L.fields, e.type) ? L.fields[e.type] : null;',
+  '      fk.forEach(function (k) { html += "<tr><td>" + esc(names && Object.prototype.hasOwnProperty.call(names, k) ? names[k] : k) + "</td><td>" + esc(e.fields[k]) + "</td></tr>"; });',
   '      html += "</table>";',
   '    }',
   '    if ((e.gallery || []).length) html += \'<div class="gal">\' + e.gallery.map(function (g) { return \'<img class="galimg" src="\' + g + \'" loading="lazy" alt="">\'; }).join("") + "</div>";',
   '    html += renderCurrencyHistory(e);',
   '    if ((e.lexicon || []).length) {',
-  '      html += \'<div class="sec">📖 词表（\' + e.lexicon.length + "）</div><table class=\\"ftable\\">" + e.lexicon.map(function (l) {',
+  '      html += \'<div class="sec">\' + esc(L.lexicon) + e.lexicon.length + ")</div><table class=\\"ftable\\">" + e.lexicon.map(function (l) {',
   '        return "<tr><td>" + esc(l.word) + "</td><td>" + esc(l.meaning || "") + (l.note ? \'<div style="color:#8b90a5;font-size:12px">\' + esc(l.note) + "</div>" : "") + "</td></tr>";',
   '      }).join("") + "</table>";',
   '    }',
   '    if ((e.growthLog || []).length) {',
-  '      html += \'<div class="sec">🌱 成长日志（\' + e.growthLog.length + "）</div>";',
-  '      e.growthLog.slice().sort(function (a, b) { return String(a.date || "").localeCompare(String(b.date || ""), "zh", { numeric: true }); }).forEach(function (g) {',
-  '        html += \'<div class="grow"><b>\' + esc(g.date || "未记日期") + "</b> — " + esc(String(g.text || "").replace(/\\s+/g, " ").slice(0, 200)) + "</div>";',
+  '      html += \'<div class="sec">\' + esc(L.growth) + e.growthLog.length + ")</div>";',
+  '      e.growthLog.slice().sort(function (a, b) { return String(a.date || "").localeCompare(String(b.date || ""), LOC, { numeric: true }); }).forEach(function (g) {',
+  '        html += \'<div class="grow"><b>\' + esc(g.date || L.noLogDate) + "</b> — " + esc(String(g.text || "").replace(/\\s+/g, " ").slice(0, 200)) + "</div>";',
   '      });',
   '    }',
   '    if ((e.secrets || []).length) {',
-  '      html += \'<div class="sec">🤫 伏笔 / 机密（\' + e.secrets.length + "）</div>";',
+  '      html += \'<div class="sec">\' + esc(L.secrets) + e.secrets.length + ")</div>";',
   '      e.secrets.forEach(function (s) {',
-  '        html += \'<div class="secret"><div class="secret-t">\' + esc(s.title || "未命名") + \'</div><div class="secret-b">\' + md(s.body || "") + "</div></div>";',
+  '        html += \'<div class="secret"><div class="secret-t">\' + esc(s.title || L.untitled) + \'</div><div class="secret-b">\' + md(s.body || "") + "</div></div>";',
   '      });',
   '    }',
   '    html += \'<div class="prose">\' + md(e.body) + "</div>";',
   '    var rels = relsOf[e.id] || [];',
   '    if (rels.length) {',
-  '      html += \'<div class="sec">🕸️ 关系（\' + rels.length + "）</div>";',
+  '      html += \'<div class="sec">\' + esc(L.rels) + rels.length + ")</div>";',
   '      rels.forEach(function (r) {',
   '        var o = byId[r.other];',
-  '        if (o) html += \'<div class="rel"><span class="lb">\' + esc(r.label) + \'</span><span class="wikilink" data-goto="\' + o.id + \'">\' + tp(o.type)[0] + " " + esc(o.name) + "</span></div>";',
+  '        if (o) html += \'<div class="rel"><span class="lb">\' + esc(r.label) + \'</span><span class="wikilink" data-goto="\' + o.id + \'">\' + tp(o.type)[0] + " " + tp(o.type)[2] + " " + esc(o.name) + "</span></div>";',
   '      });',
   '    }',
-  '    html += \'<div class="eitem" style="display:inline-flex;margin-top:26px;color:#565b70;font-size:12px;background:none;cursor:default">更新于 \' + fmtDate(e.updatedAt) + "</div>";',
+  '    html += \'<div class="eitem" style="display:inline-flex;margin-top:26px;color:#565b70;font-size:12px;background:none;cursor:default">\' + esc(L.updated) + fmtDate(e.updatedAt) + "</div>";',
   '    return html;',
   '  }',
   '  function renderMaps() {',
   '    if (!DATA.maps.length) return "";',
-  '    var html = \'<div class="sec">🗺️ 地图（\' + DATA.maps.length + "）</div>";',
+  '    var html = \'<div class="sec">\' + esc(L.maps) + DATA.maps.length + ")</div>";',
   '    DATA.maps.forEach(function (m, i) {',
   '      html += \'<div style="margin-top:18px"><div style="font-weight:700;margin-bottom:8px">\' + esc(m.name) + "</div>";',
   '      if (m.image) html += \'<img class="mapimg" src="\' + m.image + \'" alt="\' + esc(m.name) + \'">\';',
   '      if ((m.markers || []).length) {',
-  '        html += \'<table class="mktbl"><tr><td style="color:#8b90a5">标记</td><td style="color:#8b90a5">关联条目</td></tr>\';',
+  '        html += \'<table class="mktbl"><tr><td style="color:#8b90a5">\' + esc(L.markers) + \'</td><td style="color:#8b90a5">\' + esc(L.linked) + "</td></tr>";',
   '        m.markers.forEach(function (mk) {',
   '          var en = mk.entryId ? byId[mk.entryId] : null;',
   '          html += "<tr><td>" + (mk.icon || "📍") + " " + esc(mk.name) + "</td><td>" + (en ? \'<span class="wikilink" data-goto="\' + en.id + \'">\' + esc(en.name) + "</span>" : "—") + "</td></tr>";',
@@ -292,10 +328,10 @@ var VIEWER_JS = [
   '  function render() {',
   '    var app = document.getElementById("app");',
   '    app.innerHTML =',
-  '      \'<div class="wrap"><div class="side"><div class="brand"><h1><span class="he-e">🌍 </span>\' + esc(DATA.world ? DATA.world.name : "世界") + \'</h1><p>\' + esc(DATA.world && DATA.world.desc || "") + "</p>" +',
-  '      \'<p style="margin-top:6px">📖 \' + DATA.entries.length + " 条目 · 🕸️ " + DATA.edges.length + " 关系 · 🗺️ " + DATA.maps.length + " 地图</p></div>" +',
-  '      \'<div class="search"><input id="q" placeholder="🔍 搜索条目…"></div><div class="elist" id="elist">\' + renderList("") + \'</div></div><div class="main" id="main">\' + renderDetail() + renderMaps() +',
-  '      \'<div class="footer">由 世界锻造 WorldForge 导出 · 本页为只读分享，数据全部内嵌于文件 <button class="tbtn" data-tg="1" title="切换深浅色">🌓</button></div></div></div>\';',
+  '      \'<div class="wrap"><div class="side"><div class="brand"><h1><span class="he-e">🌍 </span>\' + esc(DATA.world ? DATA.world.name : L.world) + \'</h1><p>\' + esc(DATA.world && DATA.world.desc || "") + "</p>" +',
+  '      \'<p style="margin-top:6px">\' + esc(L.summary) + "</p></div>" +',
+  '      \'<div class="search"><input id="q" placeholder="\' + esc(L.search) + \'"></div><div class="elist" id="elist">\' + renderList("") + \'</div></div><div class="main" id="main">\' + renderDetail() + renderMaps() +',
+  '      \'<div class="footer">\' + esc(L.footer) + \' <button class="tbtn" data-tg="1" title="\' + esc(L.theme) + \'">🌓</button></div></div></div>\';',
   '    var q = document.getElementById("q");',
   '    q.addEventListener("input", function () { document.getElementById("elist").innerHTML = renderList(q.value.trim().toLowerCase()); });',
   '  }',

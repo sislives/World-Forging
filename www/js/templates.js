@@ -46,6 +46,24 @@ WF.FIELDS = {
   '其他': []
 };
 
+/* 英文界面：内置类型名、字段名在别的句子里出现时也要能译（如「🧑 角色」） */
+if (WF.lang !== 'zh' && window.WF_I18N && WF_I18N.en && window.WF_I18N_CORE) {
+  var terms = Object.keys(WF.TYPES);
+  Object.keys(WF.FIELDS).forEach(function (k) {
+    WF.FIELDS[k].forEach(function (f) { terms.push(f[0]); });
+  });
+  /* 状态这类固定取值虽然存在数据里，但只来自界面提供的选项，在别的句子里出现时同样翻译 */
+  ['草稿', '完善中', '已完成', '未设置', '计划中', '写作中', '未回收', '已回收', '主线', '支线', '未定', '周期'].forEach(function (s) { terms.push(s); });
+  WF_I18N_CORE.registerTerms(terms);
+  Object.keys(WF.TYPES).forEach(function (t) {
+    if (!WF_I18N.en[t]) return;
+    WF_I18N.en[WF.TYPES[t].icon + ' ' + t] = WF.TYPES[t].icon + ' ' + WF_I18N.en[t];
+    /* 图例、统计里带数量的写法：「🧑 角色 5」 */
+    WF_I18N.en[WF.TYPES[t].icon + ' ' + t + ' {0}'] = WF.TYPES[t].icon + ' ' + WF_I18N.en[t] + ' {0}';
+  });
+  WF_I18N_CORE.touch();
+}
+
 /* 条目模板 */
 WF.TEMPLATES = [
   {
@@ -177,6 +195,34 @@ WF.TEMPLATES = [
   }
 ];
 
+/* 只翻译应用内置的类型 / 字段名；用户自定义名称即使命中词库也保持原文。 */
+(function () {
+  const types = new Set(Object.keys(WF.TYPES));
+  const fields = Object.create(null);
+  Object.keys(WF.FIELDS).forEach(function (type) {
+    fields[type] = new Set(WF.FIELDS[type].map(function (f) { return f[0]; }));
+  });
+  WF.TEMPLATES.forEach(function (template) {
+    (template.fields || []).forEach(function (f) { fields[template.type].add(f[0]); });
+  });
+  WF.typeLabel = function (type) { return types.has(type) ? WF.t(type) : type; };
+  WF.fieldLabel = function (type, key) { return fields[type] && fields[type].has(key) ? WF.t(key) : key; };
+})();
+
+/* 英文界面：模板的标签与正文换成英文（模板 id、条目类型不变） */
+(function () {
+  if (WF.lang === 'zh') return;
+  var content = window.WF_I18N && WF_I18N.en && WF_I18N.en['@content'];
+  var en = content && content.templates;
+  if (!en) return;
+  WF.TEMPLATES.forEach(function (t) {
+    var e = en[t.id];
+    if (!e) return;
+    t.label = e.label;
+    t.body = e.body;
+  });
+})();
+
 /* 生成条目封面图（canvas → dataURL） */
 WF.makeCover = function (title, color, icon) {
   const c = document.createElement('canvas');
@@ -221,14 +267,14 @@ function encodeMapOut(out) {
 }
 WF.autoMapImage = function (mapName, locations, style, seed, factions, visualStyle) {
   try {
-    return encodeMapOut(WFMapGen.generate(mapName, locations, style, seed, factions, false, { createCanvas: mapCanvasFactory() }, visualStyle));
+    return encodeMapOut(WFMapGen.generate(mapName, locations, style, seed, factions, false, { createCanvas: mapCanvasFactory(), lang: WF.lang }, visualStyle));
   } catch (err) {
     console.warn('高清档地图生成失败，降级 3200×2000 重试:', err);
-    return encodeMapOut(WFMapGen.generate(mapName, locations, style, seed, factions, true, { createCanvas: mapCanvasFactory() }, visualStyle));
+    return encodeMapOut(WFMapGen.generate(mapName, locations, style, seed, factions, true, { createCanvas: mapCanvasFactory(), lang: WF.lang }, visualStyle));
   }
 };
 
-/* Worker 优先，手机仅用 Worker（核心保留 1600×1000 安全档）；桌面失败可同步兜底，取消绝不兜底。
+/* 仅用 Worker：桌面失败后仅重试一次低分辨率 Worker；绝不自动阻塞主线程。
    返回 Promise<{image, w, h, markers, diag}>，数据形状与 WF.autoMapImage 完全一致。 */
 WF.autoMapImageSmart = function (mapName, locations, style, seed, factions, onProgress, visualStyle) {
   /* 先结算旧任务，再重置新任务的取消标志；只 terminate 会让旧 Promise 永久 pending。 */
@@ -236,38 +282,35 @@ WF.autoMapImageSmart = function (mapName, locations, style, seed, factions, onPr
   if (previous) previous.abort(false);
   WF._mapGenCancelFlag = false;
   return new Promise(function (resolve) {
-    var settled = false, wk = null, watchdog = null;
+    var settled = false, wk = null, watchdog = null, retried = false;
+    var t0 = Date.now(), lastMsg = t0;
+    WF._mapGenError = null;
     var IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
     var task = { abort: abort };
     WF.autoMapImageSmart._active = task;
     WF._mapGenAbort = abort;
 
-    function cleanup() {
-      if (watchdog !== null) { clearInterval(watchdog); watchdog = null; }
+    function releaseWorker() {
       if (wk) {
         wk.onmessage = wk.onerror = wk.onmessageerror = null;
         try { wk.terminate(); } catch (e) { /* 忽略 */ }
         if (WF._mapGenWk === wk) WF._mapGenWk = null;
+        wk = null;
       }
+    }
+    function cleanup() {
+      if (watchdog !== null) { clearInterval(watchdog); watchdog = null; }
+      releaseWorker();
       if (WF.autoMapImageSmart._active === task) WF.autoMapImageSmart._active = null;
       if (WF._mapGenAbort === abort) WF._mapGenAbort = null;
     }
-    /* 所有终态只结算一次；兜底前也先释放 Worker、回调和看门狗。 */
-    function settle(out, why, allowFallback) {
+    /* Every terminal path settles once and releases callbacks, Worker and watchdog. */
+    function settle(out, why) {
       if (settled) return;
-      if (WF.autoMapImageSmart._active === task && WF._mapGenCancelFlag) {
-        out = null; why = null; allowFallback = false;
-      }
+      if (WF.autoMapImageSmart._active === task && WF._mapGenCancelFlag) { out = null; why = null; }
       settled = true;
       cleanup();
-      if (why) console.warn('Worker 地图生成不可用:', why);
-      if (allowFallback && !IS_MOBILE) {
-        try { out = WF.autoMapImage(mapName, locations, style, seed, factions, visualStyle); }
-        catch (e) { console.warn('同步地图生成失败:', e); out = null; }
-      }
-      if (why && IS_MOBILE && typeof WF.toast === 'function') {
-        try { WF.toast('地图生成失败：' + why, 'warn'); } catch (eToast) { /* 提示失败不影响结算 */ }
-      }
+      if (why) { WF._mapGenError = String(why); console.warn('Worker 地图生成不可用:', why); }
       resolve(out);
     }
     function abort(userCancelled) {
@@ -276,26 +319,23 @@ WF.autoMapImageSmart = function (mapName, locations, style, seed, factions, onPr
       if (userCancelled !== false && WF.autoMapImageSmart._active === task) WF._mapGenCancelFlag = true;
       settle(null, null, false);
     }
-    function fail(why) { settle(null, why || 'Worker 生成失败', true); }
-
-    try {
-      if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
-        return fail('当前浏览器不支持 Worker 或 OffscreenCanvas，请升级浏览器后重试');
+    function fail(why) {
+      if (settled) return;
+      if (WF._mapGenCancelFlag) { abort(); return; }
+      if (!IS_MOBILE && !retried && typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && Date.now() - t0 < 300000) {
+        retried = true; releaseWorker();
+        if (onProgress) { try { onProgress(0, '正在以较低分辨率重试…'); } catch (e) { /* ignore */ } }
+        start(true); return;
       }
+      settle(null, why || 'Worker 生成失败');
+    }
+    function start(reduced) {
+      try {
       wk = new Worker(WF.workerUrl('js/mapgen-worker.js'));
       WF._mapGenWk = wk;
-      var t0 = Date.now(), lastMsg = t0;
-      /* 手机 90 秒无进度/总 150 秒，桌面总 300 秒；所有出口统一清理计时器。 */
-      watchdog = setInterval(function () {
-        if (settled) return;
-        if (WF._mapGenCancelFlag) { abort(); return; }
-        var now = Date.now();
-        if ((IS_MOBILE && (now - lastMsg >= 90000 || now - t0 >= 150000)) || (!IS_MOBILE && now - t0 >= 300000)) {
-          fail(IS_MOBILE ? '手机生成超时，请重试' : '生成超时');
-        }
-      }, 5000);
+      var currentWorker = wk;
       wk.onmessage = function (ev) {
-        if (settled) return;
+        if (settled || wk !== currentWorker) return;
         if (WF._mapGenCancelFlag) { abort(); return; }
         var d = ev.data || {};
         if (d.type === 'progress') {
@@ -306,10 +346,24 @@ WF.autoMapImageSmart = function (mapName, locations, style, seed, factions, onPr
         if (d.type === 'done') settle(d.out, null, false);
         else if (d.type === 'error') fail(d.message);
       };
-      wk.onerror = function (e) { fail(e && e.message); };
-      wk.onmessageerror = function () { fail('Worker 消息读取失败'); };
-      wk.postMessage({ payload: { mapName: mapName, locations: locations, style: style, seed: seed, factions: factions, visualStyle: visualStyle, res2: false } });
-    } catch (e) { fail(String(e && e.message || e)); }
+      wk.onerror = function (e) { if (wk === currentWorker) fail(e && e.message); };
+      wk.onmessageerror = function () { if (wk === currentWorker) fail('Worker 消息读取失败'); };
+      wk.postMessage({ payload: { mapName: mapName, locations: locations, style: style, seed: seed, factions: factions, visualStyle: visualStyle, res2: reduced, lang: WF.lang } });
+      } catch (e) { fail(String(e && e.message || e)); }
+    }
+    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
+      settle(null, '当前浏览器不支持 Worker 或 OffscreenCanvas，请升级浏览器后重试'); return;
+    }
+    /* A desktop retry shares the original total deadline, never restarts it. */
+    watchdog = setInterval(function () {
+      if (settled) return;
+      if (WF._mapGenCancelFlag) { abort(); return; }
+      var now = Date.now();
+      if (now - t0 >= (IS_MOBILE ? 150000 : 300000) || now - lastMsg >= 90000) {
+        settle(null, '地图生成超时，请重试');
+      }
+    }, 1000);
+    start(false);
   });
 };
 
@@ -345,7 +399,7 @@ WF.aiImage = (function () {
   }
 
   /* ---------- SD-WebUI 通道 ---------- */
-  async function callSdWebUi(cfg, prompt, negative) {
+  async function callSdWebUi(cfg, prompt, negative, signal) {
     var base = cfg.baseUrl.replace(/\/+$/, '');
     /* baseUrl 可直接给到 http://host:7860，也可给到 …/sdapi/v1（避免重复拼接） */
     var url = /sdapi\/v1$/.test(base) ? base + '/txt2img' : base + '/sdapi/v1/txt2img';
@@ -359,7 +413,7 @@ WF.aiImage = (function () {
       sampler_name: cfg.sampler_name || 'DPM++ 2M',
       seed: -1
     };
-    var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' } };
+    var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: signal };
     if (cfg.token) opts.headers['Authorization'] = 'Bearer ' + cfg.token;
     opts.body = JSON.stringify(payload);
     var resp = await fetch(url, opts);
@@ -371,11 +425,11 @@ WF.aiImage = (function () {
   }
 
   /* ---------- OpenAI 兼容通道 ---------- */
-  async function callOpenAi(cfg, prompt) {
+  async function callOpenAi(cfg, prompt, signal) {
     var base = (cfg.baseUrl.replace(/\/+$/, '') || 'https://api.openai.com');
     var url = base + '/v1/images/generations';
     var payload = { model: cfg.model || 'dall-e-3', prompt: prompt, n: 1, size: '1024x1024' };
-    var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' } };
+    var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: signal };
     if (cfg.token) opts.headers['Authorization'] = 'Bearer ' + cfg.token;
     else if (cfg.apiKey) opts.headers['api-key'] = cfg.apiKey;
     opts.body = JSON.stringify(payload);
@@ -406,13 +460,43 @@ WF.aiImage = (function () {
   }
 
   /* 直接用自定义提示词生成（地图等场景） */
-  async function generateRaw(prompt, onProgress) {
-    var cfg = await getConfig();
-    if (!cfg || !cfg.baseUrl) throw new Error('未配置 AI 绘图接口。请先在条目详情的「⚙」或此处配置 API 地址与 Key。');
-    if (onProgress) onProgress('正在生成…');
-    var isSd = /sdapi\/v1|:7860/.test(cfg.baseUrl);
-    var url = isSd ? await callSdWebUi(cfg, prompt, buildNegative()) : await callOpenAi(cfg, prompt);
-    return { url: url, prompt: prompt, backend: isSd ? 'sd-webui' : 'openai' };
+  async function generateRaw(prompt, onProgress, options) {
+    /* Existing (prompt, callback) calls work; (prompt, {signal, deadline}) is also accepted.
+       deadline is an absolute timestamp in milliseconds; default bound is three minutes. */
+    if (onProgress && typeof onProgress === 'object') { options = onProgress; onProgress = null; }
+    options = options || {};
+    var controller = new AbortController(), timer = null, rejectAbort;
+    var stop = new Promise(function (_, reject) { rejectAbort = reject; });
+    function abort() {
+      controller.abort();
+      var err = new Error(WF.t('已取消')); err.name = 'AbortError'; rejectAbort(err);
+    }
+    var signal = options.signal;
+    if (signal) signal.addEventListener('abort', abort, { once: true });
+    var deadline = Number.isFinite(options.deadline) ? options.deadline : Date.now() + 180000;
+    timer = setTimeout(function () {
+      controller.abort();
+      var err = new Error(WF.t('AI 地图请求超时，请重试')); err.name = 'TimeoutError'; rejectAbort(err);
+    }, Math.max(0, deadline - Date.now()));
+    if ((signal && signal.aborted) || deadline <= Date.now()) {
+      if (signal && signal.aborted) abort();
+      else { controller.abort(); var expired = new Error(WF.t('AI 地图请求超时，请重试')); expired.name = 'TimeoutError'; rejectAbort(expired); }
+    }
+    try {
+      return await Promise.race([stop, (async function () {
+        if (controller.signal.aborted) return await stop;
+        var cfg = await getConfig();
+        if (controller.signal.aborted) return await stop;
+        if (!cfg || !cfg.baseUrl) throw new Error('未配置 AI 绘图接口。请先在条目详情的「⚙」或此处配置 API 地址与 Key。');
+        if (onProgress) onProgress('正在生成…');
+        var isSd = /sdapi\/v1|:7860/.test(cfg.baseUrl);
+        var url = isSd ? await callSdWebUi(cfg, prompt, buildNegative(), controller.signal) : await callOpenAi(cfg, prompt, controller.signal);
+        return { url: url, prompt: prompt, backend: isSd ? 'sd-webui' : 'openai' };
+      })()]);
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', abort);
+    }
   }
 
   return { getConfig: getConfig, saveConfig: saveConfig, generate: generate, generateRaw: generateRaw, buildPrompt: buildPrompt, buildNegative: buildNegative };
@@ -460,7 +544,7 @@ WF.charCard = function (entry) {
   const t = WF.TYPES[entry.type] || WF.TYPES['其他'];
   const accent = t.color || '#7c6cff';
 
-  const EN_COLOR = { '银白': 'silver', '雪白': 'white', '乌黑': 'black', '黑': 'black', '金': 'blonde', '红': 'red', '赤': 'red', '蓝': 'blue', '紫': 'purple', '棕': 'brown', '褐': 'brown', '灰': 'grey', '绿': 'green', '白': 'white' };
+  const EN_COLOR = { '银白': 'silver', '雪白': 'white', '乌黑': 'black', '黑': 'black', '金': 'blonde', '红': 'red', '赤': 'red', '蓝': 'blue', '紫': 'purple', '棕': 'brown', '褐': 'brown', '灰': 'gray', '绿': 'green', '白': 'white' };
   const EN_LEN = { long: 'long hair', short: 'short hair', twin: 'twin tails', pony: 'ponytail' };
   const EN_CLOTH = { '裙': 'dress', '袍': 'robe', '衣': 'clothes', '甲': 'armor', '装': 'outfit', '披风': 'cape', '斗篷': 'cloak', '衫': 'shirt' };
   const EN_EYE = { '冰蓝': 'ice-blue eyes', '金': 'golden eyes', '蓝': 'blue eyes', '红': 'red eyes', '紫': 'purple eyes', '绿': 'green eyes', '银': 'silver eyes', '黑': 'black eyes' };
@@ -977,7 +1061,7 @@ WF.charCard = function (entry) {
   g.fillStyle = accent; g.fillRect(tx, 74, 64, 4);
 
   g.font = 'bold 15px "Microsoft YaHei","Segoe UI"';
-  const pill = t.icon + ' ' + entry.type;
+  const pill = t.icon + ' ' + WF.typeLabel(entry.type);
   const pw = g.measureText(pill).width + 22;
   g.fillStyle = accent;
   rr(tx, 88, pw, 26, 13); g.fill();
@@ -993,18 +1077,19 @@ WF.charCard = function (entry) {
   g.font = '15px "Microsoft YaHei","Segoe UI"';
   g.fillStyle = '#5a6478';
   fk.forEach(function (k, i) {
-    g.fillText(k + '：' + String(entry.fields[k]).slice(0, 20), tx, 162 + i * 24);
+    g.fillText(WF.t('{0}：{1}', WF.fieldLabel(entry.type, k), String(entry.fields[k]).slice(0, 20)), tx, 162 + i * 24);
   });
 
   if (entry.type === '角色' && tr.matched.length) {
     g.font = 'bold 13px "Microsoft YaHei","Segoe UI"';
     g.fillStyle = '#2bb8a0';
-    g.fillText('✨ 已按描述绘制：' + tr.matched.slice(0, 4).join('、'), tx, H - 40);
+    g.fillText(WF.t('✨ 已按描述绘制：{0}', WF.lang === 'zh' ? tr.matched.slice(0, 4).join('、') :
+      Object.keys(tr.en).map(function (k) { return tr.en[k]; }).filter(Boolean).slice(0, 4).join(', ')), tx, H - 40);
   }
 
   g.font = '11.5px "Segoe UI"';
   g.fillStyle = '#9aa4b8';
-  g.fillText('世界锻造 · 人设示意图', tx, H - 18);
+  g.fillText(WF.t('世界锻造 · 人设示意图'), tx, H - 18);
 
   heart(608, 36, 7, female ? '#ffb8d8' : '#a8c8f0');
   star(592, 214, 5, theme.star, 0.5);

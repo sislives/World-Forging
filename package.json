@@ -61,6 +61,8 @@
           "js/epub.js",
           "js/fileimport.js",
           "js/graph.js",
+          "js/i18n.js",
+          "js/i18n-en.js",
           "js/layout-worker.js",
           "js/mammoth.min.js",
           "js/mapgen-core.js",

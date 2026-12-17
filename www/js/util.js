@@ -1,5 +1,16 @@
 /* ============ 世界锻造 · 工具函数 ============ */
-window.WF = {};
+window.WF = window.WF || {};
+
+/* 界面语言：i18n.js 载入后接管；未载入时原样返回中文 */
+WF.lang = WF.lang || 'zh';
+WF.t = WF.t || function (s) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  return String(s).replace(/\{(\d+)\}/g, function (whole, i) {
+    var v = args[Number(i)];
+    return v == null ? '' : String(v);
+  });
+};
+WF.locale = WF.locale || function () { return WF.lang === 'en' ? 'en-US' : 'zh-CN'; };
 
 /* Worker 跟随页面脚本版本；依赖脚本继续传递同一版本。 */
 WF.assetVersion = (function () {
@@ -32,7 +43,7 @@ WF.debounce = function (fn, ms) {
 
 /* 常驻进度条：下载/加载等连续进度只更新这一条，不弹新窗 */
 WF.progress = (function () {
-  let el = null, hideTimer = null;
+  let el = null, hideTimer = null, owner = null, serial = 0;
   function node() {
     if (el && document.body.contains(el)) return el;
     el = document.createElement('div');
@@ -41,13 +52,17 @@ WF.progress = (function () {
     document.body.appendChild(el);
     return el;
   }
-  return {
-    /* opts.cancel：传入则显示取消按钮（长任务可中断） */
+  const api = {
+    /* Legacy show/hide remain valid; they cannot overwrite an owned task. */
     show: function (msg, opts) {
+      if (owner && (!opts || opts.task !== owner)) return;
       clearTimeout(hideTimer);
       const n = node();
       n.querySelector('.wf-progress-text').textContent = msg;
+      n.setAttribute('role', 'status');
       const btn = n.querySelector('.wf-progress-cancel');
+      btn.title = WF.t('取消');
+      btn.setAttribute('aria-label', WF.t('取消'));
       if (opts && opts.cancel) {
         btn.style.display = '';
         btn.onclick = function () { opts.cancel(); };
@@ -58,10 +73,52 @@ WF.progress = (function () {
       n.classList.add('show');
     },
     hide: function (delay) {
+      if (owner) return;
       clearTimeout(hideTimer);
-      hideTimer = setTimeout(function () { if (el) el.classList.remove('show'); }, delay || 600);
-    }
+      const generation = serial;
+      hideTimer = setTimeout(function () { if (!owner && serial === generation && el) el.classList.remove('show'); }, delay == null ? 600 : delay);
+    },
+    /* Stage percentages describe work checkpoints, NOT a time estimate. */
+    begin: function (stage, opts) {
+      opts = opts || {};
+      if (owner) owner.cancel();
+      const started = Date.now(), id = ++serial;
+      let timer = null, ended = false, percent = null;
+      const task = {
+        id: id, cancelled: false,
+        update: function (next, value) {
+          if (ended || owner !== task) return false;
+          if (next != null) stage = next;
+          percent = Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : null;
+          paint(); return true;
+        },
+        finish: function () {
+          if (ended) return;
+          ended = true; clearInterval(timer);
+          if (owner !== task) return;
+          owner = null; api.hide(0);
+        },
+        cancel: function () {
+          if (ended) return;
+          task.cancelled = true;
+          task.finish();
+          if (opts.cancel) opts.cancel();
+        }
+      };
+      function paint() {
+        if (owner !== task || ended) return;
+        const seconds = Math.floor((Date.now() - started) / 1000);
+        const elapsed = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+        api.show(WF.t(stage) + (percent == null ? '' : ' · ' + percent + '%') + ' · ' + WF.t('已用时 {0}', elapsed) + ' · ' + WF.t('剩余时间暂无法估计'), { task: task, cancel: opts.cancel ? task.cancel : null });
+      }
+      owner = task; paint(); timer = setInterval(paint, 1000);
+      return task;
+    },
+    update: function (task, stage, percent) { return task && task.update(stage, percent); },
+    finish: function (task) { if (task) task.finish(); },
+    cancel: function (task) { if (task) task.cancel(); }
   };
+  return api;
 })();
 
 /* 地图显示副本：交互视图用 ≤3200px 的降采样版（缩放/平移不栅格化巨型图层，杜绝卡顿），
@@ -244,38 +301,59 @@ WF.download = async function (filename, text, mime) {
   mime = mime || mimeMap[ext] || 'application/octet-stream';
   const blob = text instanceof Blob ? text : new Blob([text], { type: mime });
   const IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-  try {
+  /* Additive result API: saved = confirmed file write; shared/dispatched are hand-offs,
+     not proof of persistence. Existing callers may continue ignoring the result.
+     Cancellation never falls through to another save UI; terminal failures reject. */
+  function outcome(method, extra) {
+    return Object.assign({ saved: false, cancelled: false, method: method, filename: filename, bytes: blob.size, mime: blob.type || mime }, extra);
+  }
+  function cancelled(e) {
+    return !!e && (e.name === 'AbortError' || /^(?:USER_)?CANCEL(?:LED|ED)?$/i.test(String(e.code || '')) || /已取消|\bcancel(?:led|ed)\b/i.test(String(e.message || e)));
+  }
     /* 桌面：系统另存为对话框 */
     if (!IS_MOBILE && window.showSaveFilePicker) {
+      let handle;
       try {
-        const handle = await window.showSaveFilePicker({
+        handle = await window.showSaveFilePicker({
           suggestedName: filename,
           types: [{ description: '文件', accept: { [String(mime).split(';')[0]]: ['.' + ext] } }]
         });
-        const w = await handle.createWritable();
-        await w.write(blob);
-        await w.close();
-        WF.toast('已保存：' + handle.name, 'ok');
-        return;
       } catch (e) {
-        if (e && e.name === 'AbortError') return; /* 用户取消另存为 */
-        /* 其他错误 → 传统下载 */
+        if (cancelled(e)) return outcome('file-picker', { cancelled: true });
+        /* Picker unavailable → traditional download; a selected file's write errors reject. */
+      }
+      if (handle) {
+        const w = await handle.createWritable();
+        try { await w.write(blob); await w.close(); }
+        catch (e) { try { if (w.abort) await w.abort(); } catch (_) {} throw e; }
+        WF.toast('已保存：' + handle.name, 'ok');
+        return outcome('file-picker', { saved: true, name: handle.name });
       }
     }
     /* 手机：原生 SAF 保存对话框——系统文件浏览器选位置（首选） */
     if (IS_MOBILE && window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.FileSaver) {
       try {
-        const b64 = await new Promise(function (res) {
+        const b64 = await new Promise(function (res, rej) {
           const fr = new FileReader();
-          fr.onload = function () { res(String(fr.result).split(',')[1] || ''); };
-          fr.onerror = function () { res(''); };
-          fr.readAsDataURL(blob);
+          const timer = setTimeout(function () { finish(new Error('文件读取超时')); try { fr.abort(); } catch (_) {} }, 30000);
+          function finish(err, value) {
+            clearTimeout(timer); fr.onload = fr.onerror = fr.onabort = null;
+            if (err) rej(err); else res(value);
+          }
+          fr.onload = function () {
+            const value = String(fr.result).split(',')[1] || '';
+            if (!value && blob.size) finish(new Error('文件读取失败')); else finish(null, value);
+          };
+          fr.onerror = fr.onabort = function () { finish(new Error('文件读取失败')); };
+          try { fr.readAsDataURL(blob); } catch (e) { finish(e); }
         });
         const r = await Capacitor.Plugins.FileSaver.saveFile({ name: filename, data: b64, mime: String(mime).split(';')[0] });
+        if (r && (r.cancelled || r.canceled)) return outcome('native', { cancelled: true });
+        if (r && r.saved === false) throw new Error('文件保存失败');
         WF.toast(r && r.fallback ? '已保存到下载文件夹（此设备 SAF 授权受限，已自动改走系统下载通道）' : '已保存到所选位置', 'ok');
-        return;
+        return outcome('native', { saved: true, fallback: !!(r && r.fallback), uri: r && r.uri });
       } catch (e) {
-        if (/已取消/.test(String(e.message || e))) return; /* 用户取消 */
+        if (cancelled(e)) return outcome('native', { cancelled: true }); /* 用户取消 */
         /* 插件失败 → 分享面板 */
       }
     }
@@ -286,21 +364,24 @@ WF.download = async function (filename, text, mime) {
         if (!navigator.canShare || navigator.canShare({ files: [file] })) {
           await navigator.share({ files: [file], title: filename });
           WF.toast('已通过系统分享导出', 'ok');
-          return;
+          return outcome('share', { shared: true });
         }
       } catch (e) {
-        if (e && e.name === 'AbortError') return; /* 用户取消分享 */
+        if (cancelled(e)) return outcome('share', { cancelled: true }); /* 用户取消分享 */
         /* 分享不可用 → 传统下载 */
       }
     }
-  } catch (e) { /* 兜底：传统下载 */ }
-  /* 传统浏览器下载（默认下载目录） */
+  /* Browser click only confirms dispatch, never that a user kept the file. */
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+  const url = URL.createObjectURL(blob);
+  try {
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+  } catch (e) { URL.revokeObjectURL(url); a.remove(); throw e; }
+  setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 800);
+  return outcome('browser', { dispatched: true });
 };
 
 WF.toast = function (msg, type) {
@@ -398,6 +479,8 @@ WF.openFormModal = function (opts) {
           const el = form.elements[f.name];
           if (f.type === 'file') {
             const file = el.files && el.files[0];
+            /* Opt-in raw files let callers own progress, timeout and cancellation. */
+            if (f.raw) { out[f.name] = file || null; continue; }
             if (file && file.size > 5 * 1024 * 1024) WF.toast('⚠️ 图片超过 5MB，建议压缩后再上传（会自动生成缩略图）', 'warn');
             if (file) {
               WF.readFileAsDataURL(file).then(function (url) {

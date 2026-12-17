@@ -167,10 +167,10 @@ WF.graph = (function () {
     allE.forEach(function (e) { if (presentTypes.indexOf(e.type) === -1) presentTypes.push(e.type); });
     let chips = '<button class="chip' + (curViewKey === 'all' ? ' on' : '') + '" data-action="graph-view" data-key="all">🌐 全景</button>';
     presentTypes.forEach(function (tp) {
-      chips += '<button class="chip' + (curViewKey === 'type:' + tp ? ' on' : '') + '" data-action="graph-view" data-key="type:' + WF.esc(tp) + '">' + typeIcon(tp) + ' ' + WF.esc(tp) + '</button>';
+      chips += '<button class="chip' + (curViewKey === 'type:' + tp ? ' on' : '') + '" data-action="graph-view" data-key="type:' + WF.esc(tp) + '">' + typeIcon(tp) + ' ' + WF.typeLabelHtml(tp) + '</button>';
     });
     views.forEach(function (vw2) {
-      chips += '<button class="chip' + (curViewKey === 'view:' + vw2.id ? ' on' : '') + '" data-action="graph-view" data-key="view:' + vw2.id + '">📌 ' + WF.esc(vw2.name) + '</button>';
+      chips += '<button class="chip' + (curViewKey === 'view:' + vw2.id ? ' on' : '') + '" data-action="graph-view" data-key="view:' + vw2.id + '">📌 ' + '<span data-wf-skip>' + WF.esc(vw2.name) + '</span></button>';
     });
     chips += '<button class="chip" data-action="graph-new-view">＋ 新图谱</button>';
     const vw = curView();
@@ -185,7 +185,7 @@ WF.graph = (function () {
     if (page && subj) {
       barHtml = '<div class="graph-pagebar">' +
         '<button class="btn" data-action="graph-back">← 返回' + (pages.length > 1 ? '（第 ' + pages.length + ' 层）' : '') + '</button>' +
-        '<span class="graph-pagetitle">' + typeIcon(subj.type) + ' ' + WF.esc(subj.name) + ' 的专属关系图</span>' +
+        '<span class="graph-pagetitle"><span data-wf-skip>' + typeIcon(subj.type) + ' ' + WF.esc(subj.name) + '</span> 的专属关系图</span>' +
         '<button class="btn small" data-action="graph-page-depth">' + (page.depth === 1 ? '🔭 看二度关系' : (page.depth === 2 ? '🔭🔥 看三度关系' : '🎯 收回一度')) + '</button>' +
         '<button class="btn small" data-action="graph-page-open">📖 打开条目</button>' +
         '</div>';
@@ -217,7 +217,7 @@ WF.graph = (function () {
       '<button class="btn" data-action="graph-export" title="导出为 SVG / PNG / 竖版长图">🖼️ 导出</button></div></div>' +
       barHtml +
       '<div class="legend">' + WF.allTypes().map(function (td) {
-        return '<span class="lg-item' + (hiddenTypes.has(td.name) ? ' off' : '') + '" data-action="graph-legend-toggle" data-type="' + WF.esc(td.name) + '" title="点击隐藏/显示该类型节点"><span class="dot" style="background:' + td.color + '"></span>' + td.icon + ' ' + WF.esc(td.name) + (_lgc[td.name] ? ' ' + _lgc[td.name] : '') + '</span>';
+        return '<span class="lg-item' + (hiddenTypes.has(td.name) ? ' off' : '') + '" data-action="graph-legend-toggle" data-type="' + WF.esc(td.name) + '" title="点击隐藏/显示该类型节点"><span class="dot" style="background:' + td.color + '"></span>' + td.icon + ' ' + WF.typeLabelHtml(td.name) + (_lgc[td.name] ? ' ' + _lgc[td.name] : '') + '</span>';
       }).join('') + '</div>' +
       '<div class="graph-wrap"><svg id="graph-svg" class="graph-svg" preserveAspectRatio="xMidYMid meet"></svg></div>';
 
@@ -290,6 +290,27 @@ WF.graph = (function () {
     for (let i = 0; i < KIN_SIB.length; i++) if (s.indexOf(KIN_SIB[i]) !== -1) return 'sib';
     for (let i = 0; i < KIN_DOWN.length; i++) if (s.indexOf(KIN_DOWN[i]) === 0) return 'down';
     for (let i = 0; i < KIN_UP.length; i++) if (s.indexOf(KIN_UP[i]) === 0) return 'up';
+    return kinClassOfEn(s);
+  }
+  /* 英文界面：亲属称谓按英文词识别（son / daughter / father / mother / husband / wife / brother / sister…）。
+     「son」是晚辈、「son of」是长辈，方向与中文写法一致：父子 = 由父指向子。 */
+  const KIN_EN = {
+    down: /\b(?:sons?|daughters?|children|child|stepsons?|stepdaughters?|stepchild(?:ren)?|grandsons?|granddaughters?|adopted (?:son|daughter|child))\b/,
+    up: /\b(?:fathers?|mothers?|parents?|dad|mom|mum|stepfathers?|stepmothers?|grandfathers?|grandmothers?|guardians?)\b/,
+    couple: /\b(?:husbands?|wifes?|wives|spouses?|married|marriage|consorts?|mates?|wedded)\b/,
+    sib: /\b(?:brothers?|sisters?|siblings?|twins?|half[- ](?:brother|sister))\b/
+  };
+  function kinClassOfEn(label) {
+    const s = String(label || '').toLowerCase().replace(/_+/g, ' ');
+    const down = KIN_EN.down.test(s), up = KIN_EN.up.test(s);
+    if (down || up) {
+      const of = /\b(?:of|to)\b/.test(s);
+      if (down && !up) return of ? 'up' : 'down';
+      if (up && !down) return of ? 'down' : 'up';
+      return 'down';
+    }
+    if (KIN_EN.couple.test(s)) return 'couple';
+    if (KIN_EN.sib.test(s)) return 'sib';
     return null;
   }
 
@@ -409,7 +430,7 @@ WF.graph = (function () {
     const W = (maxX + 1) * H_SPACING + 110, H = (maxY + 1) * V_SPACING + 70;
     let sh = '';
     for (let g2 = 0; g2 <= maxY; g2++) {
-      sh += '<text x="12" y="' + (py(g2) + 30) + '" font-size="13" fill="currentColor" opacity=".45">第 ' + (g2 + 1) + ' 代</text>';
+      sh += '<text x="12" y="' + (py(g2) + 30) + '" font-size="13" fill="currentColor" opacity=".45">' + WF.esc(WF.t('第 {0} 代', g2 + 1)) + '</text>';
     }
     treeIds.forEach(function (id) {
       const pa = pos[id]; if (!pa) return;
@@ -433,9 +454,9 @@ WF.graph = (function () {
       const nm = String(p.name || ''); const nmShort = nm.length > 9 ? nm.slice(0, 8) + '…' : nm;
       sh += '<g class="fam-node" data-action="fam-open" data-id="' + id + '">' +
         '<rect x="' + px(pa.x).toFixed(1) + '" y="' + py(pa.y).toFixed(1) + '" width="' + NODE_W + '" height="' + NODE_H + '" rx="11" fill="rgba(124,108,255,.10)" stroke="' + color + '" stroke-width="2"/>' +
-        '<text x="' + (px(pa.x) + 16).toFixed(1) + '" y="' + (py(pa.y) + 24).toFixed(1) + '" font-size="16">' + typeIcon(p.type) + '</text>' +
-        '<text x="' + (px(pa.x) + 40).toFixed(1) + '" y="' + (py(pa.y) + 24).toFixed(1) + '" font-size="14.5" font-weight="600">' + WF.esc(nmShort) + '</text>' +
-        (p.fields && String(p.fields['年龄'] || '').trim() ? '<text x="' + (px(pa.x) + 40).toFixed(1) + '" y="' + (py(pa.y) + 42).toFixed(1) + '" font-size="11" opacity=".6">' + WF.esc(String(p.fields['年龄']).slice(0, 14)) + '</text>' : '') +
+        '<text data-wf-skip x="' + (px(pa.x) + 16).toFixed(1) + '" y="' + (py(pa.y) + 24).toFixed(1) + '" font-size="16">' + typeIcon(p.type) + '</text>' +
+        '<text data-wf-skip x="' + (px(pa.x) + 40).toFixed(1) + '" y="' + (py(pa.y) + 24).toFixed(1) + '" font-size="14.5" font-weight="600">' + WF.esc(nmShort) + '</text>' +
+        (p.fields && String(p.fields['年龄'] || '').trim() ? '<text data-wf-skip x="' + (px(pa.x) + 40).toFixed(1) + '" y="' + (py(pa.y) + 42).toFixed(1) + '" font-size="11" opacity=".6">' + WF.esc(String(p.fields['年龄']).slice(0, 14)) + '</text>' : '') +
         '</g>';
     });
     svg.setAttribute('viewBox', '0 0 ' + W.toFixed(0) + ' ' + H.toFixed(0));
@@ -642,7 +663,7 @@ WF.graph = (function () {
         const cnt102 = {};
         nodes.forEach(function (n3) { cnt102[n3.entry.type] = (cnt102[n3.entry.type] || 0) + 1; });
         const top102 = Object.keys(cnt102).sort(function (a3, b3) { return cnt102[b3] - cnt102[a3]; }).slice(0, 2);
-        if (top102.length) bits.push('主力：' + top102.map(function (t3) { return t3 + '×' + cnt102[t3]; }).join(' / '));
+        if (top102.length) bits.push('主力：' + top102.map(function (t3) { return WF.t(t3) + '×' + cnt102[t3]; }).join(' / '));
         statText = bits.join(' · ');
       }
       statEl.textContent = statText;
@@ -696,7 +717,7 @@ WF.graph = (function () {
       sh += '<path class="gedge" data-ei="' + ei + '"' + op + ' stroke-width="' + lw + '" d="' + gm.dpath + '" fill="none"/>' +
         '<polygon class="gedge-arrow" data-ei="' + ei + '"' + op + ' points="' + gm.arrow + '"/>' +
         '<path class="gedge-hit" data-ei="' + ei + '" data-action="graph-edge-click" data-id="' + e.data.id + '" d="' + gm.dpath + '" fill="none"/>' +
-        '<text class="gedge-label" data-ei="' + ei + '"' + (showLabels ? op : ' display="none"') + ' x="' + gm.lx + '" y="' + gm.ly + '">' + WF.esc(truncate(e.data.label, 14)) + '</text>';
+        '<text class="gedge-label" data-wf-skip data-ei="' + ei + '"' + (showLabels ? op : ' display="none"') + ' x="' + gm.lx + '" y="' + gm.ly + '">' + WF.esc(truncate(e.data.label, 14)) + '</text>';
     });
     nodes.forEach(function (nd, i) {
       const c = typeColor(nd.entry.type);
@@ -713,11 +734,11 @@ WF.graph = (function () {
          其余靠 <title> 悬停查看，平移缩放更流畅 */
       const showLabel = nodes.length <= 400 || isFocus || isHit || nd.entry.favorite;
       sh += '<g class="gnode"' + op + ' transform="translate(' + nd.x + ' ' + nd.y + ')" data-idx="' + i + '" data-action="graph-node-click" data-id="' + nd.id + '">' +
-        '<title>' + WF.esc(nd.entry.name + ' · ' + nd.entry.type + (nd.deg ? ' · ' + nd.deg + ' 条关系' : '')) + '</title>' +
+        '<title data-wf-skip>' + WF.esc(nd.entry.name + ' · ' + (WF.typeLabel ? WF.typeLabel(nd.entry.type) : nd.entry.type) + (nd.deg ? WF.t(' · {0} 条关系', nd.deg) : '')) + '</title>' +
         halo +
         '<circle r="' + R + '" fill="' + c + '" stroke="' + (isFocus ? '#ffffff' : 'rgba(0,0,0,.35)') + '" stroke-width="' + (isFocus ? 2.5 : 1) + '"/>' +
         '<text y="7" font-size="22">' + (nd.big ? '🏛️' : typeIcon(nd.entry.type)) + '</text>' +
-        (showLabel ? '<text y="' + (R + 20) + '" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px;font-weight:600">' + WF.esc(truncate(nd.entry.name, 10)) + '</text>' : '') +
+        (showLabel ? '<text data-wf-skip y="' + (R + 20) + '" style="paint-order:stroke;stroke:var(--panel);stroke-width:4px;font-weight:600">' + WF.esc(truncate(nd.entry.name, 10)) + '</text>' : '') +
         '</g>';
     });
     svg.innerHTML = sh;
@@ -1086,7 +1107,7 @@ WF.graph = (function () {
     const bar = document.createElement('div');
     bar.id = 'graph-node-actions';
     bar.style.cssText = 'position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:20;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:6px 12px;box-shadow:0 2px 8px rgba(0,0,0,.2);flex-wrap:wrap;justify-content:center';
-    bar.innerHTML = '<b style="align-self:center;margin-right:4px;font-size:13px">' + typeIcon(nd.entry.type) + ' ' + WF.esc(nd.entry.name) + '</b>' +
+    bar.innerHTML = '<b data-wf-skip style="align-self:center;margin-right:4px;font-size:13px">' + typeIcon(nd.entry.type) + ' ' + WF.esc(nd.entry.name) + '</b>' +
       '<button class="btn small" data-action="graph-nav-wiki" data-id="' + id + '">📖 条目</button>' +
       (isChar ? '<button class="btn small" data-action="graph-nav-timeline" data-id="' + id + '">⏳ 时间线</button>' : '') +
       (isEvent ? '<button class="btn small" data-action="graph-nav-timeline" data-id="' + id + '">⏳ 时间线</button>' : '') +
@@ -1195,7 +1216,7 @@ WF.graph = (function () {
     /* Canvas 模式：直接导出位图（SVG 元素是空的） */
     if (useCanvas && cvEl) {
       cvEl.toBlob(function (pngBlob) {
-        WF.download('关系图谱.png', pngBlob, 'image/png');
+        WF.download(WF.t('关系图谱.png'), pngBlob, 'image/png');
       }, 'image/png');
       return;
     }
@@ -1214,7 +1235,7 @@ WF.graph = (function () {
     clone.style.background = '#fff';
     const str = new XMLSerializer().serializeToString(clone);
     if (res === 'svg') {
-      WF.download('关系图谱.svg', str, 'image/svg+xml');
+      WF.download(WF.t('关系图谱.svg'), str, 'image/svg+xml');
       return;
     }
     /* PNG：SVG → Image → 2x Canvas → PNG（中文字体由系统渲染，兼容性最好） */
@@ -1241,9 +1262,9 @@ WF.graph = (function () {
         g.strokeStyle = 'rgba(185,160,106,.45)'; g.lineWidth = 1.5; g.strokeRect(22, 22, W - 44, H - 44);
         g.fillStyle = '#3a2f1d'; g.textAlign = 'center';
         g.font = 'bold 32px serif';
-        g.fillText('🕸️ ' + (worldName ? worldName + ' · ' : '') + '关系图谱', W / 2, 68);
+        g.fillText(WF.t('🕸️ {0}关系图谱', worldName ? worldName + ' · ' : ''), W / 2, 68);
         g.font = '15px sans-serif'; g.fillStyle = '#6a5a3a';
-        g.fillText(nodes.length + ' 个条目 · ' + edges.length + ' 条关系', W / 2, 98);
+        g.fillText(WF.t('{0} 个条目 · {1} 条关系', nodes.length, edges.length), W / 2, 98);
         const gw2 = Math.round(gw * s), gh2 = Math.round(gh * s);
         const gx = Math.round((W - gw2) / 2), gy = headH;
         g.drawImage(img, gx, gy, gw2, gh2);
@@ -1266,9 +1287,9 @@ WF.graph = (function () {
           lineX += w;
         });
         g.textAlign = 'center'; g.font = '12px sans-serif'; g.fillStyle = '#8a7a5e';
-        g.fillText('世界锻造 WorldForge · ' + new Date().toLocaleDateString('zh-CN'), W / 2, H - 32);
+        g.fillText(WF.t('世界锻造 WorldForge · {0}', new Date().toLocaleDateString(WF.locale())), W / 2, H - 32);
         URL.revokeObjectURL(url);
-        c.toBlob(function (pngBlob) { WF.download('关系图谱长图.png', pngBlob, 'image/png'); }, 'image/png');
+        c.toBlob(function (pngBlob) { WF.download(WF.t('关系图谱长图.png'), pngBlob, 'image/png'); }, 'image/png');
       };
       img.onerror = function () { URL.revokeObjectURL(url); WF.toast('长图渲染失败，请改用 PNG 导出', 'warn'); };
       img.src = url;
@@ -1288,7 +1309,7 @@ WF.graph = (function () {
       g.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
       c.toBlob(function (pngBlob) {
-        WF.download('关系图谱.png', pngBlob, 'image/png');
+        WF.download(WF.t('关系图谱.png'), pngBlob, 'image/png');
       }, 'image/png');
     };
     img.onerror = function () { URL.revokeObjectURL(url); WF.toast('PNG 渲染失败，请改用 SVG 导出', 'warn'); };
@@ -1309,7 +1330,7 @@ WF.graph = (function () {
         { name: 'name', label: '图谱名称', required: true, placeholder: '例：主角团关系网 / 商会权力图' },
         { name: 'scope', label: '包含的条目类型', type: 'select', value: 'all', options: [
           { value: 'all', label: '全部类型' }
-        ].concat(WF.allTypes().map(function (td) { return { value: td.name, label: td.icon + ' 仅' + td.name }; })) },
+        ].concat(WF.allTypes().map(function (td) { return { value: td.name, label: WF.t('{0} 仅{1}', td.icon, td.name) }; })) },
         { name: 'tags', label: '标签过滤（逗号分隔，留空=不限）', placeholder: '例：主角, 反派' },
         { name: 'center', label: '中心节点（可选：只展开它的关系链）', type: 'select', value: '', options: [{ value: '', label: '（不使用）' }].concat(allE.map(function (e) { return { value: e.id, label: typeIcon(e.type) + ' ' + e.name }; })) },
         { name: 'depth', label: '中心展开范围', type: 'select', value: '1', options: [{ value: '1', label: '一度关联' }, { value: '2', label: '二度关联' }] }
@@ -1438,7 +1459,7 @@ WF.graph = (function () {
     const show = props.slice(0, 24);
     const act = await WF.actionDialog('🤝 AI 建议补全 ' + props.length + ' 条关系',
       '<ul style="margin:6px 0;padding-left:18px;max-height:40vh;overflow:auto">' + show.map(function (p) {
-        return '<li>' + WF.esc(p.fromName) + ' —[' + WF.esc(p.label) + ']→ ' + WF.esc(p.toName) + '</li>';
+        return '<li data-wf-skip>' + WF.esc(p.fromName) + ' —[' + WF.esc(p.label) + ']→ ' + WF.esc(p.toName) + '</li>';
       }).join('') + '</ul><p class="e-sub">只收录正文中明确提到的关系；已存在的关系自动跳过。</p>',
       [
         { label: '✅ 全部添加', value: 'add', kind: 'primary' },
@@ -1493,7 +1514,7 @@ WF.graph = (function () {
         const key = pairKey(e.id, target.id);
         if (existing[key] || seenPairs[key]) continue;
         seenPairs[key] = true;
-        toCreate.push({ fromId: e.id, toId: target.id, label: '互引' });
+        toCreate.push({ fromId: e.id, toId: target.id, label: WF.t('互引') });
       }
     });
     if (!toCreate.length) {
@@ -1507,7 +1528,7 @@ WF.graph = (function () {
       '<ul style="margin:8px 0 12px;padding-left:18px">' + toCreate.slice(0, 12).map(function (c) {
         const a = allE.find(function (e) { return e.id === c.fromId; });
         const b = allE.find(function (e) { return e.id === c.toId; });
-        return '<li>' + WF.esc(a ? a.name : '?') + ' ↔ ' + WF.esc(b ? b.name : '?') + '</li>';
+        return '<li data-wf-skip>' + WF.esc(a ? a.name : '?') + ' ↔ ' + WF.esc(b ? b.name : '?') + '</li>';
       }).join('') + (toCreate.length > 12 ? '<li>…等 ' + toCreate.length + ' 对</li>' : '') + '</ul>' +
       '<p class="e-sub">关系描述统一为「互引」，之后可点击连线修改；已存在的关系不会重复创建。</p>',
       [
@@ -1530,7 +1551,7 @@ WF.graph = (function () {
     const from = allE.find(function (e) { return e.id === edge.fromId; });
     const to = allE.find(function (e) { return e.id === edge.toId; });
     const act = await WF.actionDialog('🔗 关系：' + edge.label,
-      '<p>' + WF.esc(from ? from.name : '?') + ' ——<b>' + WF.esc(edge.label) + '</b>—— ' + WF.esc(to ? to.name : '?') + '</p>', [
+      '<p data-wf-skip>' + WF.esc(from ? from.name : '?') + ' ——<b>' + WF.esc(edge.label) + '</b>—— ' + WF.esc(to ? to.name : '?') + '</p>', [
       { label: '✏️ 编辑描述', value: 'edit', kind: 'primary' },
       { label: '🔄 反转方向', value: 'flip' },
       { label: '🗑️ 删除', value: 'del', kind: 'danger' },

@@ -5,10 +5,11 @@ WF.app = (function () {
 
   function wid() { return state.worldId; }
   async function touchWorld() {
-    if (!state.worldId) return;
-    const w = await WF.db.get('worlds', state.worldId);
+    const worldId = state.worldId;
+    if (!worldId) return;
+    const w = await WF.db.get('worlds', worldId);
     if (w) { w.updatedAt = Date.now(); await WF.db.put('worlds', w); }
-    scheduleSummary(w ? w.id : state.worldId);
+    scheduleSummary(worldId);
   }
   /* 世界摘要缓存：条目/地图/关系计数 + 封面缩略图。
      首页渲染只读摘要（KB 级），不再全量加载含大图的地图记录。 */
@@ -41,6 +42,7 @@ WF.app = (function () {
 
   /* ---------- 视图切换 ---------- */
   function show(view) {
+    if (!document.getElementById('view-' + view)) return;
     state.view = view;
     try { WF.db.metaSet('lastView', view); } catch (eLV) { /* 忽略 */ }
     document.querySelectorAll('main').forEach(function (m) {
@@ -90,8 +92,9 @@ WF.app = (function () {
     worlds.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
     /* O-263 应用标题跟随世界名 */
     try {
-      const curOpt = sel.selectedOptions && sel.selectedOptions[0];
-      const baseName = curOpt && curOpt.textContent ? curOpt.textContent.replace(/（\d+ 条）$/, '') : '世界锻造';
+      /* 标题取自数据而不是下拉框的文字：界面换成别的语言后，下拉框里显示的是译文 */
+      const curW = worlds.find(function (w) { return w.id === state.worldId; });
+      const baseName = curW && curW.name ? curW.name : WF.t('世界锻造');
       document.title = baseName + ' · WorldForge';
     } catch (eTT) { /* 忽略 */ }
     /* O-233 下拉显示条目数（摘要缓存） */
@@ -99,8 +102,8 @@ WF.app = (function () {
     await Promise.all(worlds.map(async function (w) { sum233[w.id] = await readSummary(w.id); }));
     sel.innerHTML = worlds.length ? worlds.map(function (w) {
       const s2 = sum233[w.id] || {};
-      const cnt2 = typeof s2.e === 'number' ? '（' + s2.e + ' 条）' : '';
-      return '<option value="' + w.id + '"' + (w.id === state.worldId ? ' selected' : '') + '>' + WF.esc(w.name) + cnt2 + '</option>';
+      const cnt2 = typeof s2.e === 'number' ? WF.esc(WF.t('（{0} 条）', s2.e)) : '';
+      return '<option value="' + w.id + '"' + (w.id === state.worldId ? ' selected' : '') + ' data-wf-skip>' + WF.esc(w.name) + cnt2 + '</option>';
     }).join('') : '<option value="">（暂无世界）</option>';
   }
 
@@ -156,8 +159,8 @@ WF.app = (function () {
       const wk = weekPeeked ? weekMap[w.id] : null;
       return '<div class="world-card" data-action="open-world" data-id="' + w.id + '">' +
         '<div class="cover">' + (s.cover ? '<img alt="" src="' + s.cover + '">' : '🌍') + '</div>' +
-        '<div class="wc-body"><div class="wc-name">' + WF.esc(w.name) + '</div>' +
-        '<div class="wc-desc">' + WF.esc(w.desc || '（还没有简介）') + '</div>' +
+        '<div class="wc-body"><div class="wc-name" data-wf-skip>' + WF.esc(w.name) + '</div>' +
+        '<div class="wc-desc" data-wf-skip>' + WF.esc(w.desc || WF.t('（还没有简介）')) + '</div>' +
         '<div class="wc-meta"><span>📖 ' + s.e + ' 条目</span><span>🗺️ ' + s.m + ' 地图</span><span>🕸️ ' + s.r + ' 关系</span>' +
         (wk ? '<span class="wc-hot">🔥 近7天 +' + wk + '</span>' : '') +
         '<span class="e-sub">✏️ ' + timeAgo(w.updatedAt) + '</span></div></div>' +
@@ -218,12 +221,12 @@ WF.app = (function () {
           .slice(0, 8);
         if (recent.length) {
           const curName = (worlds.find(function (w) { return w.id === state.worldId; }) || {}).name || '';
-          recentHtml = '<div class="home-recent"><div class="box-label" style="margin:18px 0 8px">🕘 最近编辑 — ' + WF.esc(curName) + '</div>' +
+          recentHtml = '<div class="home-recent"><div class="box-label" style="margin:18px 0 8px">🕘 最近编辑 — <span data-wf-skip>' + WF.esc(curName) + '</span></div>' +
             '<div class="home-recent-grid">' + recent.map(function (e) {
               const t = WF.typeIcon ? WF.typeIcon(e.type) : '📌';
-              return '<div class="home-recent-item" data-action="recent-open" data-id="' + e.id + '" title="' + WF.esc((e.body || '').replace(/\s+/g, ' ').slice(0, 80)) + '">' +
-                '<span class="e-icon">' + t + '</span><span class="hr-name">' + WF.esc(e.name) + '</span>' +
-                '<span class="e-sub">' + WF.fmtRel(e.updatedAt) + '</span></div>';
+              return '<div class="home-recent-item" data-wf-skip data-action="recent-open" data-id="' + e.id + '" title="' + WF.esc((e.body || '').replace(/\s+/g, ' ').slice(0, 80)) + '">' +
+                '<span class="e-icon">' + t + '</span><span class="hr-name" data-wf-skip>' + WF.esc(e.name) + '</span>' +
+                '<span class="e-sub">' + WF.esc(WF.t(WF.fmtRel(e.updatedAt))) + '</span></div>';
             }).join('') + '</div></div>';
           v.insertAdjacentHTML('beforeend', recentHtml);
         }
@@ -239,7 +242,7 @@ WF.app = (function () {
         const ws = await WF.wstatRead(state.worldId);
         if (ws.today.plus > 0 || ws.streak > 0) {
           const curW = worlds.find(function (w) { return w.id === state.worldId; });
-          let wstatHtml = '<div class="home-recent"><div class="box-label" style="margin:18px 0 8px">✍️ 写作统计 — ' + WF.esc(curW ? curW.name : '') + '</div>' +
+          let wstatHtml = '<div class="home-recent"><div class="box-label" style="margin:18px 0 8px">✍️ 写作统计 — <span data-wf-skip>' + WF.esc(curW ? curW.name : '') + '</span></div>' +
             '<div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--panel);border-radius:8px;border:1px solid var(--border)">' +
             '<span>今日 <b style="color:var(--accent);font-size:18px">+' + ws.today.plus + '</b> 字</span>' +
             '<span>连续 <b>' + ws.streak + '</b> 天</span>' +
@@ -316,9 +319,10 @@ WF.app = (function () {
     });
     const cols = shown.length;
 
+    const trackLabel = function (track) { return track === '主线' ? WF.esc(WF.t('主线')) : '<span data-wf-skip>' + WF.esc(track) + '</span>'; };
     const chips = [''].concat(tracks).map(function (tr) {
-      const label = tr || '全部';
-      return '<button class="chip' + (tlFilter === tr ? ' on' : '') + '" data-action="timeline-filter" data-track="' + WF.esc(tr) + '">' + WF.esc(label) + '</button>';
+      const label = tr ? trackLabel(tr) : '全部';
+      return '<button class="chip' + (tlFilter === tr ? ' on' : '') + '" data-action="timeline-filter" data-track="' + WF.esc(tr) + '">' + label + '</button>';
     }).join('');
 
     const TRACK_COLORS = ['#7c6cff', '#e8695a', '#3fa87c', '#e8a53a', '#5a9fd4', '#c95a9f', '#6aa84f', '#d4756a'];
@@ -326,16 +330,16 @@ WF.app = (function () {
 
     const card = function (e) {
       const text = WF.mdPlain(e.body).slice(0, 90);
-      const date = e._date.text || '未定日期';
+      const date = e._date.text ? '<span data-wf-skip>' + WF.esc(e._date.text) + '</span>' : WF.esc(WF.t('未定日期'));
       const pDur = e._date.parsed && e._date.parsed.endYear != null && e._date.parsed.year != null
-        ? ' ⏳ ' + Math.abs(e._date.parsed.endYear - e._date.parsed.year) + ' 年跨度' : '';
+        ? ' ' + WF.t('⏳ {0} 年跨度', Math.abs(e._date.parsed.endYear - e._date.parsed.year)) : '';
       const track = e._track || '主线';
       const tc = trackColor(track);
-      return '<div class="tl-item' + (tlFilter && e._track !== tlFilter ? ' tl-dim' : '') + '" data-action="timeline-open" data-id="' + WF.esc(e.id) + '" style="border-left:3px solid ' + tc + '">' +
-        '<span class="tl-date">📅 ' + WF.esc(date) + WF.esc(pDur) + '</span>' +
-        '<div class="tl-name">' + WF.esc(e.name) + '</div>' +
-        (tlFilter === '' && tracks.length > 1 ? '<div class="tl-track-badge" data-action="tl-set-track" data-id="' + e.id + '" title="点击更换所属时间线" style="cursor:pointer;border-color:' + tc + ';color:' + tc + '">🛤 ' + WF.esc(track) + '</div>' : '') +
-        (tlDense ? '' : '<div class="tl-excerpt">' + WF.esc(text || '（无正文）') + '</div>') + '</div>';
+      return '<div class="tl-item' + (tlFilter && e._track !== tlFilter ? ' tl-dim' : '') + '" data-action="timeline-open" data-id="' + WF.esc(e.id) + '" data-hint="' + WF.esc(WF.t('点击打开')) + '" style="border-left:3px solid ' + tc + '">' +
+        '<span class="tl-date">📅 ' + date + WF.esc(pDur) + '</span>' +
+        '<div class="tl-name" data-wf-skip>' + WF.esc(e.name) + '</div>' +
+        (tlFilter === '' && tracks.length > 1 ? '<div class="tl-track-badge" data-action="tl-set-track" data-id="' + e.id + '" title="点击更换所属时间线" style="cursor:pointer;border-color:' + tc + ';color:' + tc + '">🛤 ' + trackLabel(track) + '</div>' : '') +
+        (tlDense ? '' : '<div class="tl-excerpt"' + (text ? ' data-wf-skip' : '') + '>' + WF.esc(text || '（无正文）') + '</div>') + '</div>';
     };
 
     let board = '';
@@ -345,10 +349,10 @@ WF.app = (function () {
       const grid = '88px repeat(' + cols + ', minmax(150px, 1fr))';
       board = '<div class="tl-lane-scroll"><div class="tl-axis" style="grid-template-columns:' + grid + '"><span></span>' + shown.map(function (e) {
         const d = e._date.text || '未定';
-        return '<span class="tl-axis-item">' + WF.esc(d.length > 10 ? d.slice(0, 10) + '…' : d) + '</span>';
+        return '<span class="tl-axis-item"' + (e._date.text ? ' data-wf-skip' : '') + '>' + WF.esc(d.length > 10 ? d.slice(0, 10) + '…' : d) + '</span>';
       }).join('') + '</div><div class="tl-board' + (tlDense ? ' tl-dense' : '') + '" style="grid-template-columns:' + grid + '">';
       tracks.forEach(function (track) {
-        board += '<div class="tl-lane' + (tlFilter && tlFilter !== track ? ' tl-dim' : '') + '">' + WF.esc(track) + '<span class="tl-lane-n">' + shown.filter(function (e) { return e._track === track; }).length + '</span></div>';
+        board += '<div class="tl-lane' + (tlFilter && tlFilter !== track ? ' tl-dim' : '') + '">' + trackLabel(track) + '<span class="tl-lane-n">' + shown.filter(function (e) { return e._track === track; }).length + '</span></div>';
         shown.forEach(function (e) { board += e._track === track ? card(e) : '<div class="tl-cell"></div>'; });
       });
       board += '</div></div>';
@@ -357,7 +361,7 @@ WF.app = (function () {
       const axisClass = tlMode === 'horizontal' ? 'tl-real-axis tl-horizontal' : 'tl-real-axis tl-vertical';
       if (dated.length) board = '<div class="' + axisClass + '"><div class="tl-axis-line" aria-hidden="true"></div>' + dated.map(function (e, i) {
         const tc = trackColor(e._track || '主线');
-        return '<div class="tl-node" style="--tl-track:' + tc + ';--tl-index:' + i + '" data-action="timeline-open" data-id="' + WF.esc(e.id) + '"><span class="tl-node-dot"></span><span class="tl-node-date">' + WF.esc(e._date.text) + '</span>' + card(e) + '</div>';
+        return '<div class="tl-node" style="--tl-track:' + tc + ';--tl-index:' + i + '" data-action="timeline-open" data-id="' + WF.esc(e.id) + '"><span class="tl-node-dot"></span><span class="tl-node-date" data-wf-skip>' + WF.esc(e._date.text) + '</span>' + card(e) + '</div>';
       }).join('') + '</div>';
       if (undated.length) board += '<section class="tl-undated"><h3>未定日期 <span>' + undated.length + '</span></h3><div>' + undated.map(card).join('') + '</div></section>';
     }
@@ -385,12 +389,13 @@ WF.app = (function () {
         board += '<div class="tl-year"><span class="tl-year-badge">📅 ' + WF.esc(y) + '</span><span class="e-sub">' + byYear[y].events.length + ' 事</span></div><div class="tl-year-events">';
         byYear[y].events.forEach(function (e) {
           const tc = trackColor(e._track || '主线');
-          const date = e._date.text || '未定日期';
+          const excerpt = WF.mdPlain(e.body).slice(0, 60);
+          const date = e._date.text ? '<span data-wf-skip>' + WF.esc(e._date.text) + '</span>' : WF.esc(WF.t('未定日期'));
           board += '<div class="tl-chron-item" data-action="timeline-open" data-id="' + e.id + '" style="border-left:3px solid ' + tc + '">' +
-            '<span class="tl-date">' + WF.esc(date) + '</span>' +
-            '<span class="tl-name">' + WF.esc(e.name) + '</span>' +
-            (tracks.length > 1 ? '<span class="tl-track-badge" style="border-color:' + tc + ';color:' + tc + '">' + WF.esc(e._track || '主线') + '</span>' : '') +
-            '<span class="tl-excerpt" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + WF.esc(WF.mdPlain(e.body).slice(0, 60) || '（无正文）') + '</span></div>';
+            '<span class="tl-date">' + date + '</span>' +
+            '<span class="tl-name" data-wf-skip>' + WF.esc(e.name) + '</span>' +
+            (tracks.length > 1 ? '<span class="tl-track-badge" style="border-color:' + tc + ';color:' + tc + '">' + trackLabel(e._track || '主线') + '</span>' : '') +
+            '<span class="tl-excerpt" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"' + (excerpt ? ' data-wf-skip' : '') + '>' + WF.esc(excerpt || '（无正文）') + '</span></div>';
         });
         board += '</div>';
       });
@@ -419,8 +424,8 @@ WF.app = (function () {
           const top = (i % 3) * 44;
           board += '<div class="tl-scale-node" style="left:' + (t * 94 + 3).toFixed(2) + '%;top:' + top + 'px" data-action="timeline-open" data-id="' + WF.esc(e.id) + '" title="点击打开条目">' +
             '<span class="tl-scale-dot" style="--tl-track:' + tc + '"></span>' +
-            '<span class="tl-scale-date">' + WF.esc((e._date.text || '').slice(0, 14)) + '</span>' +
-            '<span class="tl-scale-name">' + WF.esc(e.name.slice(0, 16)) + '</span></div>';
+            '<span class="tl-scale-date" data-wf-skip>' + WF.esc((e._date.text || '').slice(0, 14)) + '</span>' +
+            '<span class="tl-scale-name" data-wf-skip>' + WF.esc(e.name.slice(0, 16)) + '</span></div>';
         });
         if (useProp) {
           const y0 = Math.floor(tmin), y1 = Math.ceil(tmax);
@@ -451,7 +456,7 @@ WF.app = (function () {
       '<button class="btn primary" data-action="timeline-new">＋ 新建事件</button></div></div>' +
       (tracks.length > 1 || tlFilter ? '<div class="chip-row tl-chips">' + chips + '</div>' : '') +
       (events.length
-        ? (shown.length ? board : '<div class="empty"><div class="big">🔍</div><p>没有匹配「' + WF.esc(tlSearch) + '」的事件。</p></div>')
+        ? (shown.length ? board : '<div class="empty"><div class="big">🔍</div><p>没有匹配「<span data-wf-skip>' + WF.esc(tlSearch) + '</span>」的事件。</p></div>')
         : '<div class="empty"><div class="big">⏳</div><p>还没有「事件」类型的条目。创建后按日期自动排成时间线。</p></div>');
     const tlInp = document.getElementById('tl-search');
     if (tlInp) {
@@ -491,7 +496,7 @@ WF.app = (function () {
       const pct = Math.round(byType[t] / entries.length * 100);
       const w = Math.max(4, Math.round(byType[t] / maxType * 100));
       return '<div class="stat-trow" data-action="stats-open-type" data-type="' + WF.esc(t) + '" title="点击到图鉴按该类型筛选">' +
-        '<span class="stat-tname">' + WF.typeIcon(t) + ' ' + WF.esc(t) + '</span>' +
+        '<span class="stat-tname">' + WF.typeIcon(t) + ' ' + WF.typeLabelHtml(t) + '</span>' +
         '<span class="stat-tbar"><i style="width:' + w + '%;background:' + WF.typeColor(t) + '"></i></span>' +
         '<span class="stat-tn">' + byType[t] + ' · ' + pct + '%</span></div>';
     }).join('');
@@ -536,7 +541,7 @@ WF.app = (function () {
     const recent = entries.slice().sort(function (a, b) { return b.updatedAt - a.updatedAt; }).slice(0, 10);
 
     const rowItem = function (e, extra) {
-      return '<div class="stat-row" data-action="wiki-rel-open" data-id="' + WF.esc(e.id) + '" title="点击打开条目">' + WF.typeIcon(e.type) + ' ' + WF.esc(e.name) + (extra || '') + '</div>';
+      return '<div class="stat-row" data-action="wiki-rel-open" data-id="' + WF.esc(e.id) + '" title="点击打开条目">' + WF.typeIcon(e.type) + ' <span data-wf-skip>' + WF.esc(e.name) + '</span>' + (extra || '') + '</div>';
     };
     const card = function (icon, title, body, count) {
       return '<div class="stat-card"><h3>' + icon + ' ' + WF.esc(title) + (count != null ? '<span class="stat-badge">' + count + '</span>' : '') + '</h3>' + body + '</div>';
@@ -559,7 +564,7 @@ WF.app = (function () {
     }).join('');
 
     const tagChips = topTags.length ? topTags.map(function (t) {
-      return '<span class="tag" data-action="stats-open-tag" data-tag="' + WF.esc(t) + '" title="点击到图鉴按该标签筛选"># ' + WF.esc(t) + ' <b>' + byTag[t] + '</b></span>';
+      return '<span class="tag" data-action="stats-open-tag" data-tag="' + WF.esc(t) + '" title="点击到图鉴按该标签筛选"># <span data-wf-skip>' + WF.esc(t) + '</span> <b>' + byTag[t] + '</b></span>';
     }).join('') : '<p class="e-sub" style="margin:0">还没有标签——编辑条目时用逗号添加。</p>';
 
     const hubRows = (function () {
@@ -843,8 +848,8 @@ async function deleteWorld(id) {
     try { favs2 = JSON.parse(localStorage.getItem('namegen_favs') || '[]'); } catch (e) { favs2 = []; }
     if (!favs2.length) { WF.toast('收藏夹为空', 'warn'); return; }
     const lines2 = favs2.map(function (x2) { return typeof x2 === 'string' ? x2 : (x2.name || x2.text || JSON.stringify(x2)); });
-    WF.download('取名器收藏.txt', lines2.join('\n'), 'text/plain');
-    WF.toast('已导出 ' + lines2.length + ' 个收藏', 'ok');
+    WF.download(WF.t('取名器收藏.txt'), lines2.join('\n'), 'text/plain');
+    WF.toast(WF.t('已导出 {0} 个收藏', lines2.length), 'ok');
   });
   WF.action('namegen-fav-clear', async function () {
     const ok2 = await WF.confirm('清空取名器收藏夹？（不可恢复）');
@@ -860,16 +865,16 @@ async function deleteWorld(id) {
     const ideas2 = (await WF.db.metaGet('ideas_' + wid2)) || [];
     const check2 = (await WF.db.metaGet('wbcheck_' + wid2)) || [];
     const FENCE = String.fromCharCode(96, 96, 96);
-    const L2 = ['# 灵感工坊导出\n'];
-    L2.push('\n## 💡 灵感碎片\n');
+    const L2 = [WF.t('# 灵感工坊导出') + '\n'];
+    L2.push('\n## ' + WF.t('💡 灵感碎片') + '\n');
     (Array.isArray(ideas2) ? ideas2 : []).forEach(function (x2) {
       if (x2 && typeof x2 === 'object') L2.push('- ' + (x2.text || x2.content || JSON.stringify(x2)));
       else L2.push('- ' + String(x2));
     });
-    L2.push('\n## ✅ 世界观检查清单\n');
+    L2.push('\n## ' + WF.t('✅ 世界观检查清单') + '\n');
     L2.push(FENCE + 'json\n' + JSON.stringify(check2, null, 2) + '\n' + FENCE);
-    WF.download('灵感工坊-' + WF.fmtDate(Date.now()) + '.md', L2.join('\n'), 'text/markdown');
-    WF.toast('灵感工坊已导出', 'ok');
+    WF.download(WF.t('灵感工坊-{0}.md', WF.fmtDate(Date.now())), L2.join('\n'), 'text/markdown');
+    WF.toast(WF.t('灵感工坊已导出'), 'ok');
   });
 
   WF.action('delete-world', function (el) { deleteWorld(el.dataset.id); });
@@ -910,7 +915,7 @@ async function deleteWorld(id) {
   WF.action('export-world', async function (el) {
     const p = await packWorld(el.dataset.id || state.worldId);
     if (!p) return;
-    WF.download('世界锻造-' + p.world.name + '-' + new Date().toISOString().slice(0, 10) + '.json',
+    WF.download(WF.t('世界锻造-{0}-{1}.json', p.world.name, new Date().toISOString().slice(0, 10)),
       JSON.stringify({ format: 'worldforge-world', version: 1, exportedAt: Date.now(), world: p.world, entries: p.entries, maps: p.maps, edges: p.edges, meta: p.meta || [], covers: p.covers || [] }));
     await WF.db.metaSet('lastExportAt', Date.now());
     WF.toast('已导出', 'ok');
@@ -923,11 +928,11 @@ async function deleteWorld(id) {
     const L = [];
     L.push('# ' + w.name + '\n');
     if (w.desc) L.push('> ' + String(w.desc).replace(/\n/g, '\n> ') + '\n');
-    L.push('> 导出于 ' + WF.fmtDate(Date.now()) + ' · 世界锻造 WorldForge\n');
-    L.push('> 共 ' + pk.entries.length + ' 条目 · ' + (pk.world && pk.world.name || '') + '\n');
+    L.push(WF.t('> 导出于 {0} · 世界锻造 WorldForge', WF.fmtDate(Date.now())) + '\n');
+    L.push(WF.t('> 共 {0} 条目 · {1}', pk.entries.length, (pk.world && pk.world.name || '')) + '\n');
     if (pk.entries.length) {
-      L.push('\n## 目录\n');
-      pk.entries.forEach(function (e2, i2) { L.push((i2 + 1) + '. ' + (e2.name || '未命名')); });
+      L.push('\n## ' + WF.t('目录') + '\n');
+      pk.entries.forEach(function (e2, i2) { L.push((i2 + 1) + '. ' + (e2.name || WF.t('未命名'))); });
       L.push('');
     }
 
@@ -941,24 +946,24 @@ async function deleteWorld(id) {
     const builtInTypes = Object.keys(WF.TYPES).filter(function (type) { return type !== '其他'; });
     const customTypes = Array.from(groups.keys()).filter(function (type) {
       return !Object.prototype.hasOwnProperty.call(WF.TYPES, type);
-    }).sort(function (a, b) { return a.localeCompare(b, 'zh'); });
+    }).sort(function (a, b) { return a.localeCompare(b, WF.locale()); });
     const typeMeta = (pk.meta || []).find(function (m) { return m.key === 'customTypes_' + w.id; });
     const customIcons = new Map((typeMeta && Array.isArray(typeMeta.value) ? typeMeta.value : []).filter(Boolean).map(function (info) {
       return [info.name, info.icon];
     }));
     const events = WF.wiki.eventIndex(pk.entries);
-    L.push('## 📖 条目（' + pk.entries.length + '）\n');
+    L.push(WF.t('## 📖 条目（{0}）', pk.entries.length) + '\n');
     builtInTypes.concat(customTypes, '其他').forEach(function (type) {
       if (!groups.has(type)) return;
       const icon = Object.prototype.hasOwnProperty.call(WF.TYPES, type) ? WF.TYPES[type].icon : customIcons.get(type);
-      L.push('### ' + (icon ? icon + ' ' : '') + type + '\n');
+      L.push('### ' + (icon ? icon + ' ' : '') + WF.typeLabel(type) + '\n');
       groups.get(type).forEach(function (e) {
         L.push('#### ' + e.name + '\n');
         const tags = e.tags || [];
-        if (tags.length) L.push('**标签**：' + tags.join('、') + '\n');
+        if (tags.length) L.push(WF.t('**标签**：{0}', tags.join(WF.t('、'))) + '\n');
         const fk = Object.keys(e.fields || {}).filter(function (k) { return String(e.fields[k] == null ? '' : e.fields[k]).trim() !== ''; });
         if (fk.length) {
-          fk.forEach(function (k) { L.push('- **' + k + '**：' + e.fields[k]); });
+          fk.forEach(function (k) { L.push(WF.t('- **{0}**：{1}', WF.fieldLabel(e.type, k), e.fields[k])); });
           L.push('');
         }
         const history = WF.wiki.currencyHistoryMarkdown(e, events);
@@ -969,23 +974,23 @@ async function deleteWorld(id) {
 
     /* 地图 */
     if (pk.maps.length) {
-      L.push('## 🗺️ 地图（' + pk.maps.length + '）\n');
+      L.push(WF.t('## 🗺️ 地图（{0}）', pk.maps.length) + '\n');
       pk.maps.forEach(function (m) {
-        L.push('- **' + m.name + '**：' + ((m.markers || []).length) + ' 个标记' +
-          ((m.markers || []).length ? '（' + m.markers.map(function (x) { return x.name; }).join('、') + '）' : ''));
+        L.push(WF.t('- **{0}**：{1} 个标记{2}', m.name, (m.markers || []).length,
+          (m.markers || []).length ? WF.t('（{0}）', m.markers.map(function (x) { return x.name; }).join(WF.t('、'))) : ''));
       });
       L.push('');
     }
 
     /* 关系 */
     if (pk.edges.length) {
-      L.push('## 🔗 关系（' + pk.edges.length + '）\n');
+      L.push(WF.t('## 🔗 关系（{0}）', pk.edges.length) + '\n');
       const nameOf = {};
       pk.entries.forEach(function (e) { nameOf[e.id] = e.name; });
       pk.edges.forEach(function (x) {
         const a = nameOf[x.fromId] || x.fromId;
         const b = nameOf[x.toId] || x.toId;
-        L.push('- ' + a + ' —[' + (x.label || '关联') + ']→ ' + b);
+        L.push(WF.t('- {0} —[{1}]→ {2}', a, x.label || WF.t('关联'), b));
       });
       L.push('');
     }
@@ -996,7 +1001,7 @@ async function deleteWorld(id) {
         if (olMd) L.push(olMd);
       }
     } catch (e) { /* 大纲可选 */ }
-    WF.download('世界锻造-' + w.name + '.md', L.join('\n'));
+    WF.download(WF.t('世界锻造-{0}.md', w.name), L.join('\n'));
     WF.toast('Markdown 已导出', 'ok');
   });
 
@@ -1165,9 +1170,16 @@ async function deleteWorld(id) {
       '<option value="dark"' + (theme === 'dark' ? ' selected' : '') + '>🌙 深色模式</option>' +
       '<option value="light"' + (theme === 'light' ? ' selected' : '') + '>☀️ 浅色模式</option>' +
       '</select></div></div></section>' +
+      '<section class="settings-section"><div class="settings-section-title"><span>语言</span><small>界面显示</small></div>' +
+      '<div class="set-card"><h3>🌐 语言</h3><div class="set-row">' +
+      '<select data-role="lang-set">' +
+      '<option value="auto"' + (WF.i18n.mode === 'auto' ? ' selected' : '') + '>跟随系统</option>' +
+      '<option value="zh"' + (WF.i18n.mode === 'zh' ? ' selected' : '') + '>中文</option>' +
+      '<option value="en"' + (WF.i18n.mode === 'en' ? ' selected' : '') + '>English</option>' +
+      '</select></div></div></section>' +
       '<section class="settings-section"><div class="settings-section-title"><span>AI 与自动化</span><small>可选服务</small></div>' +
       '<div class="ai-model-card"><h3>🤖 AI 文档分析模型（本地）</h3>' +
-      '<p>导入 Word / 文本文档时，可选择 AI 模型自动识别条目类型。浏览器本地运行，数据不上传云端；首次使用会自动选择可用的下载源（ModelScope 国内源优先，失败自动切换），下载到浏览器缓存后离线可用。电脑上勾选 <b>⚡ WebGPU 加速</b>可显著提速（输出异常时自动回退 CPU）。本地模型另有 <b>DeepSeek-R1-Distill-Qwen-1.5B</b> 可选。<b>⚠️ 不适合手机</b>——750MB 模型可能超出手机 WebView 内存导致闪退，手机请使用下方的云端 API 或规则分析。</p>' +
+      '<p>导入 Word / 文本文档时，可选择 AI 模型自动识别条目类型。浏览器本地运行，数据不上传云端；首次使用会依次尝试可用的下载源（ModelScope、Hugging Face 等，失败自动切换），下载到浏览器缓存后离线可用。电脑上勾选 <b>⚡ WebGPU 加速</b>可显著提速（输出异常时自动回退 CPU）。本地模型另有 <b>DeepSeek-R1-Distill-Qwen-1.5B</b> 可选。<b>⚠️ 不适合手机</b>——750MB 模型可能超出手机 WebView 内存导致闪退，手机请使用下方的云端 API 或规则分析。</p>' +
       '<div class="set-row" style="margin-bottom:10px"><select id="ai-model-select" data-role="ai-model-set">' + aiModelOpts + '</select></div>' +
       '<p id="ai-model-status">' + aiStatus + '</p>' +
       '<div class="set-row"><button class="btn" data-action="clear-ai-cache">🗑️ 清除 AI 模型缓存</button></div></div>' +
@@ -1205,7 +1217,7 @@ async function deleteWorld(id) {
       '<p>为当前世界添加专属条目类型（如 龙族 / 秘教 / 灵器），图鉴筛选、关系图谱、导入识别会自动跟随。<span class="e-sub" id="custom-type-count"></span></p>' +
       '<div id="custom-type-list" style="margin:8px 0"></div>' +
       '<div class="set-row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-      '<input id="ct-name" placeholder="类型名（≤8字）" style="width:150px">' +
+      '<input id="ct-name" placeholder="类型名（不超过 24 个字符）" style="width:150px">' +
       '<input id="ct-icon" placeholder="emoji" style="width:70px" value="🏷️">' +
       '<input type="color" id="ct-color" value="#8b90a5" style="width:46px;height:34px;padding:2px">' +
       '<button class="btn primary" data-action="type-add">＋ 添加类型</button></div></div>' +
@@ -1263,7 +1275,7 @@ async function deleteWorld(id) {
           return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed var(--border)">' +
             '<span style="font-size:16px">' + t.icon + '</span>' +
             '<span style="width:12px;height:12px;border-radius:50%;background:' + t.color + ';flex:none"></span>' +
-            '<b style="flex:1">' + WF.esc(t.name) + (hasTpl ? ' <span class="e-sub">📄 有模板</span>' : '') + '</b>' +
+            '<b style="flex:1"><span data-wf-skip>' + WF.esc(t.name) + '</span>' + (hasTpl ? ' <span class="e-sub">📄 有模板</span>' : '') + '</b>' +
             '<button class="btn small" data-action="type-tpl" data-name="' + WF.esc(t.name) + '" title="预设字段与正文骨架，新建该类型条目时自动带出">📄 模板</button>' +
             '<button class="btn small danger" data-action="type-del" data-name="' + WF.esc(t.name) + '">删除</button></div>';
         }).join('')
@@ -1277,6 +1289,11 @@ async function deleteWorld(id) {
   WF.role('theme-set', async function (el) {
     applyTheme(el.value);
     await WF.db.metaSet('theme', el.value);
+  });
+
+  /* 界面语言：切换后重新载入，所有模块按新语言重新绘制 */
+  WF.role('lang-set', async function (el) {
+    WF.i18n.setMode(el.value);
   });
 
   WF.role('ai-model-set', async function (el) {
@@ -1364,7 +1381,7 @@ async function deleteWorld(id) {
     if (!worlds.length) { WF.toast('没有可导出的世界', 'warn'); return; }
     const packs = [];
     for (const w of worlds) packs.push(await packWorld(w.id));
-    WF.download('世界锻造-全部备份-' + new Date().toISOString().slice(0, 10) + '.json',
+    WF.download(WF.t('世界锻造-全部备份-{0}.json', new Date().toISOString().slice(0, 10)),
       JSON.stringify({ format: 'worldforge-backup', version: 1, packs: packs }));
     await WF.db.metaSet('lastExportAt', Date.now());
     WF.toast('已导出全部数据', 'ok');
@@ -1388,14 +1405,19 @@ async function deleteWorld(id) {
     try { appVer = (document.querySelector('script[src*="app.js"]') || { src: '' }).src.match(/v=([\d.]+)/); appVer = appVer ? ' · v' + appVer[1] : ''; } catch (eV) { /* 忽略 */ }
     const html =
       '<h2>🚀 快速上手（按创作工作流）</h2>' +
-      '<h2>🚀 快速上手（按创作工作流）</h2>' +
-      '<p><b>① 收集灵感</b>：灵感工坊随手记 / 🎴 人设抽卡 / 🎲 灵感骰子 → <b>② 建立设定</b>：导入文档自动提取，或用 28 种模板新建条目 → <b>③ 建立关联</b>：关系图谱连线 / 从双链导入 / 🤝 AI 补全关系 → <b>④ 排布时空</b>：时间线 + 交互地图 + 编年回放 → <b>⑤ 写作</b>：故事大纲 + 沉浸写作 AI → <b>⑥ 校对分享</b>：一致性体检 / 问世界 / 阅读模式 / 导出。</p>' +
+      '<ol class="help-steps">' +
+      '<li><b>① 收集灵感</b>：灵感工坊随手记 / 🎴 人设抽卡 / 🎲 灵感骰子</li>' +
+      '<li><b>② 建立设定</b>：导入文档自动提取，或用 31 种模板新建条目</li>' +
+      '<li><b>③ 建立关联</b>：关系图谱连线 / 从双链导入 / 🤝 AI 补全关系</li>' +
+      '<li><b>④ 排布时空</b>：时间线 + 交互地图 + 编年回放</li>' +
+      '<li><b>⑤ 写作</b>：故事大纲 + 沉浸写作 AI</li>' +
+      '<li><b>⑥ 校对分享</b>：一致性体检 / 问世界 / 阅读模式 / 导出</li></ol>' +
       '<h2>📖 条目图鉴</h2><ul>' +
       '<li>正文 Markdown：<b>**粗体**</b>、*斜体*、==高亮==、表格、图片、<b>[[双链]]</b>；<b>&gt; [!tip] 标题</b> 提示块（note/tip/warning/danger/…）。</li>' +
       '<li><b>- [ ] 任务清单</b>：渲染成复选框，点击勾选直接写回正文。</li>' +
       '<li>条目附加件：能力雷达（⚔️ 可双人 PK 并导出分享图）、🖼️ 图集（最多 9 张立绘/服设）、🌱 成长日志、📖 词表（自创语言/术语）、🤫 伏笔机密（默认模糊点击揭示）。</li>' +
       '<li>「🌐 世界常数」：定义 货币单位/纪年 等，正文用 <b>{{常数名}}</b> 引用——改一处全书更新。</li>' +
-      '<li>28 种模板：角色/势力/地点/誓言/条约/家族世系/宝物传说/魔法规则/语言…… 新建时选择。</li></ul>' +
+      '<li>31 种模板：角色/势力/地点/誓言/条约/家族世系/宝物传说/魔法规则/语言…… 新建时选择。</li></ul>' +
       '<h2>⏳ 时间线 · 📅 日历</h2><ul>' +
       '<li>「日期」字段自由格式：帝国历727年 / 前N年 / 727年-735年（区间自动算跨度）/ 727-03-05。</li>' +
       '<li>五种视图：横向/纵向/泳道/编年/比例；「🪄 补全日期」从名称正文自动提取。</li></ul>' +
@@ -1427,9 +1449,12 @@ async function deleteWorld(id) {
 
   /* ---------- 全局事件委托 ---------- */
   document.addEventListener('click', function (e) {
-    const nav = e.target.closest('[data-view]');
+    const target = e.target && e.target.closest ? e.target : null;
+    if (!target) return;
+    /* 页面切换只由导航按钮触发；组件视图（如图鉴列表/画廊）可同时有 data-view 和 data-action。 */
+    const nav = target.closest('[data-view]:not([data-action])');
     if (nav) { show(nav.dataset.view); document.body.classList.remove('nav-open'); return; }
-    const el = e.target.closest('[data-action]');
+    const el = target.closest('[data-action]');
     if (el) {
       const fn = WF.actions[el.dataset.action];
       if (fn) { e.preventDefault(); fn(el, e); }
@@ -1505,11 +1530,19 @@ async function deleteWorld(id) {
 
   /* ---------- 启动 ---------- */
   /* 全新安装时创建最小示例世界（此前版本该函数缺失会导致首次启动崩溃） */
+  /* 英文界面：示例世界连同名称、简介和条目一起用英文创建 */
+  function sampleContent() {
+    if (WF.lang === 'zh' || !window.WF_I18N || !WF_I18N.en) return null;
+    return (WF_I18N.en['@content'] && WF_I18N.en['@content'].sample) || null;
+  }
   WF.demoWorld = async function () {
-    const w = { id: WF.uid(), name: '示例 · 艾瑟兰大陆', desc: '内置示例世界：包含条目、交互地图、关系图谱与时间线，可随意修改或删除。', createdAt: Date.now(), updatedAt: Date.now() };
+    const sample = sampleContent();
+    const w = sample
+      ? { id: WF.uid(), name: sample.name, desc: sample.desc, createdAt: Date.now(), updatedAt: Date.now() }
+      : { id: WF.uid(), name: '示例 · 艾瑟兰大陆', desc: '内置示例世界：包含条目、交互地图、关系图谱与时间线，可随意修改或删除。', createdAt: Date.now(), updatedAt: Date.now() };
     await WF.db.put('worlds', w);
     const t = WF.TYPES['地点'] || { color: '#10b981', icon: '🏔️' };
-    const demo = [
+    const demo = sample ? sample.base : [
       { name: '晨风港', type: '地点', body: '艾瑟兰大陆最大的自由贸易港，终年海雾缭绕。' },
       { name: '龙脊山脉', type: '地点', body: '绵延千里的雪山，主峰形似龙脊而得名。' },
       { name: '秘银商会', type: '阵营', body: '垄断大陆秘银贸易的商业联盟，明面上经营矿冶。' },
@@ -1625,9 +1658,9 @@ async function deleteWorld(id) {
     } catch (e) { /* 忽略 */ }
     let worlds = await WF.db.all('worlds');
     if (!worlds.length) {
-      await WF.demoWorld();
+      const demoW = await WF.demoWorld();
       worlds = await WF.db.all('worlds');
-      setTimeout(function () { WF.toast('已载入示例世界「艾瑟兰大陆」，可在首页删除', 'ok'); }, 600);
+      setTimeout(function () { WF.toast(WF.t('已载入示例世界「{0}」，可在首页删除', demoW && demoW.name || ''), 'ok'); }, 600);
     }
     worlds.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
     const last = await WF.db.metaGet('lastWorld');
@@ -1739,7 +1772,7 @@ async function deleteWorld(id) {
       shown.map(function (it) {
         return '<div style="border:1px solid var(--border);border-radius:8px;overflow:hidden">' +
           '<img src="' + it.src + '" style="width:100%;height:90px;object-fit:cover;display:block" loading="lazy">' +
-          '<div style="padding:5px 7px;font-size:11px;line-height:1.5"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + WF.esc(it.name) + '</b>' +
+          '<div style="padding:5px 7px;font-size:11px;line-height:1.5"><b data-wf-skip style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + WF.esc(it.name) + '</b>' +
           '<span class="e-sub">' + it.kind + ' · ' + fmt(it.bytes) + '</span>' +
           (it.kind !== '地图底图' ? '<a data-action="media-open" data-id="' + it.id + '" style="color:var(--accent);cursor:pointer">查看条目 →</a>' : '') +
           '</div></div>';
@@ -1749,21 +1782,19 @@ async function deleteWorld(id) {
   WF.action('media-open', function (el) { WF.wiki.openEntry(el.dataset.id); });
 
   /* ---------- 回收站：列表 / 恢复 / 彻底删除 / 清空 ---------- */
-  function trashLabel(rec) {
-    if (rec.kind === 'entry') {
-      const d = rec.data || {};
-      const t = WF.TYPES[d.type] || WF.TYPES['其他'];
-      return t.icon + ' 条目「' + (d.name || '未命名') + '」';
-    }
-    if (rec.kind === 'map') return '🗺️ 地图「' + ((rec.data && rec.data.name) || '未命名') + '」';
-    if (rec.kind === 'world') return '🌍 整个世界「' + ((rec.data && rec.data.world && rec.data.world.name) || '未命名') + '」（含 ' + ((rec.meta && rec.meta.entryCount) || 0) + ' 条目）';
-    return '📦 ' + rec.kind;
+  function trashLabelHtml(rec) {
+    const data = rec.data || {};
+    const name = function (s) { return s ? '<span data-wf-skip>' + WF.esc(s) + '</span>' : WF.esc(WF.t('未命名')); };
+    if (rec.kind === 'entry') return WF.t('{0} 条目「{1}」', WF.esc(WF.typeIcon(data.type)), name(data.name));
+    if (rec.kind === 'map') return WF.t('🗺️ 地图「{0}」', name(data.name));
+    if (rec.kind === 'world') return WF.t('🌍 整个世界「{0}」（含 {1} 条目）', name(data.world && data.world.name), (rec.meta && rec.meta.entryCount) || 0);
+    return '📦 ' + name(rec.kind);
   }
   async function openTrashDialog() {
     const list = await WF.db.trashList();
     const rows = list.slice(0, 60).map(function (rec) {
       return '<div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border)">' +
-        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + WF.esc(trashLabel(rec)) +
+        '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + trashLabelHtml(rec) +
         '<span class="e-sub" style="margin-left:8px">' + WF.fmtDate(rec.deletedAt) + '</span></span>' +
         '<button class="btn small primary" data-action="trash-restore" data-id="' + rec.id + '">↩️ 恢复</button>' +
         '<button class="btn small danger" data-action="trash-del-one" data-id="' + rec.id + '">✕</button></div>';
@@ -1896,7 +1927,7 @@ async function deleteWorld(id) {
     if (!total) {
       WF.actionDialog('🩺 数据体检', '<p>✅ 一切正常：没有孤儿数据、悬空关系或失效缓存。</p>' +
         (dupPairsCount ? '<p>⚠️ 发现 ' + dupPairsCount + ' 组重复/近似条目名（手动确认是否合并或改名）。</p>' : '') +
-        (deadCount ? '<p>🔗 发现 ' + deadCount + ' 个双链死链（正文 [[链接]] 指向不存在的条目，点击条目正文中的灰色链接可一键创建）：<ul style="margin:6px 0 0;padding-left:18px">' + Object.keys(deadLinks).slice(0, 12).map(function (nm) { return '<li>[[' + WF.esc(nm) + ']] <span class="e-sub">出自「' + WF.esc(deadLinks[nm]) + '」</span></li>'; }).join('') + '</ul></p>' : '') +
+        (deadCount ? '<p>🔗 发现 ' + deadCount + ' 个双链死链（正文 [[链接]] 指向不存在的条目，点击条目正文中的灰色链接可一键创建）：<ul style="margin:6px 0 0;padding-left:18px">' + Object.keys(deadLinks).slice(0, 12).map(function (nm) { return '<li><span data-wf-skip>[[' + WF.esc(nm) + ']]</span> <span class="e-sub">出自「<span data-wf-skip>' + WF.esc(deadLinks[nm]) + '</span>」</span></li>'; }).join('') + '</ul></p>' : '') +
         '<p class="e-sub">共 ' + worlds.length + ' 个世界 · ' + entries.length + ' 条目 · ' + edges.length + ' 关系 · ' + maps.length + ' 地图。</p>',
         [{ label: '关闭', value: null, kind: 'ghost' }]);
       return;
@@ -1934,7 +1965,7 @@ async function deleteWorld(id) {
     if (misplaced.length) {
     const rows = misplaced.map(function (e) {
       const h = home[normNameG(e.name) + '|' + e.type];
-      return '<li>' + WF.esc(e.name) + ' <span class="e-sub">→ ' + WF.esc(h.worldName) + '</span></li>';
+      return '<li><span data-wf-skip>' + WF.esc(e.name) + '</span> <span class="e-sub">→ <span data-wf-skip>' + WF.esc(h.worldName) + '</span></span></li>';
     }).join('');
     const act = await WF.actionDialog('发现 ' + misplaced.length + ' 个跨世界混入条目',
       '<p>以下条目与<b>其他世界</b>的条目同名同类型，疑似混入：</p><ul style="margin:8px 0 12px;padding-left:18px">' + rows + '</ul>' +
@@ -2074,8 +2105,8 @@ async function deleteWorld(id) {
       const other = it.worldId && it.worldId !== wid();
       return '<div class="qj-item' + (i === qjSel ? ' sel' : '') + '" data-i="' + i + '">' +
         '<span class="dot" style="background:' + (/^#[\da-f]{6}$/i.test(t.color) ? t.color : '#94a3b8') + '">' + WF.esc(t.icon) + '</span>' +
-        '<span class="qj-name">' + WF.esc(it.name) + '</span>' +
-        '<span class="e-sub">' + (it._cmd ? '命令' : it._map ? '地图' : WF.esc(it.type)) + (other ? ' · 🌍 ' + WF.esc(it.wname || '其他世界') : '') + '</span></div>';
+        '<span class="qj-name"' + (it._cmd ? '' : ' data-wf-skip') + '>' + WF.esc(it.name) + '</span>' +
+        '<span class="e-sub">' + (it._cmd ? WF.esc(WF.t('命令')) : it._map ? WF.esc(WF.t('地图')) : WF.typeLabelHtml(it.type)) + (other ? ' · 🌍 ' + (it.wname ? '<span data-wf-skip>' + WF.esc(it.wname) + '</span>' : WF.esc(WF.t('其他世界'))) : '') + '</span></div>';
     }).join('');
     box.querySelectorAll('.qj-item').forEach(function (el) {
       el.addEventListener('click', function () { qjOpen(list[Number(el.dataset.i)]); });

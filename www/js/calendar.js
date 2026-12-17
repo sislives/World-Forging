@@ -5,6 +5,12 @@ WF.calendar = (function () {
   let cal = null;           /* 当前历法配置 */
   let viewYear = 0, viewMonth = 0;   /* 当前查看的年/月（0-based month） */
   let selectedDate = null;   /* 选中的日期 {y, m, d} */
+  let calWorld = null, renderSeq = 0, loadPromise = null;
+  const writes = new Map();
+  function ready() {
+    const view = document.getElementById('view-calendar');
+    return !!cal && calWorld === WF.app.worldId && view && view.dataset.calendarWorldId === calWorld;
+  }
 
   /* 默认历法模板 */
   const DEFAULT_MONTHS = [
@@ -17,37 +23,51 @@ WF.calendar = (function () {
   ];
   const DEFAULT_WEEKDAYS = ['月曜', '火曜', '水曜', '风曜', '雷曜', '星曜', '空曜'];
   const DEFAULT_MOONS = [{ name: '银月', cycle: 30 }, { name: '血月', cycle: 90 }];
+  /* 英文界面：新历法用英文的月份、星期、月亮与纪元名；已经保存的历法不受影响 */
+  const DEFAULT_EN = WF.lang === 'zh' ? null : {
+    months: [['Newleaf', 30], ['Greentide', 30], ['High Summer', 32], ['Embermoon', 30], ['Harvest', 31], ['Goldfall', 30],
+      ['Leaffall', 30], ['Frostmoon', 28], ['Deep Winter', 28], ['Stillmoon', 30], ['Thawmoon', 28], ['Firstbloom', 29]],
+    weekdays: ['Moonday', 'Fireday', 'Waterday', 'Windday', 'Thunderday', 'Starday', 'Skyday'],
+    moons: [['Silver Moon', 30], ['Blood Moon', 90]],
+    era: 'New Era'
+  };
 
   function esc(s) { return WF.esc(s); }
   const sClone = (typeof structuredClone === 'function') ? structuredClone : function (o) { return JSON.parse(JSON.stringify(o)); };
 
   /* ---------- 数据 ---------- */
-  async function loadCal() {
-    const wid = WF.app.worldId;
-    if (!wid) return;
-    cal = await WF.db.metaGet('calendar_' + wid);
-    if (!cal) {
-      /* 默认历法 */
-      cal = {
-        months: sClone(DEFAULT_MONTHS),
-        weekdays: DEFAULT_WEEKDAYS.slice(),
-        moons: sClone(DEFAULT_MOONS),
-        eraName: '新纪元',
+  async function loadCal(wid) {
+    await (writes.get(wid) || Promise.resolve()).catch(function () {});
+    let loaded = await WF.db.metaGet('calendar_' + wid);
+    if (!loaded) {
+      /* 默认历法；加载未完成时切世界，也只能保存到原来的键。 */
+      loaded = {
+        months: sClone(DEFAULT_EN ? DEFAULT_EN.months.map(function (m) { return { name: m[0], days: m[1] }; }) : DEFAULT_MONTHS),
+        weekdays: (DEFAULT_EN ? DEFAULT_EN.weekdays : DEFAULT_WEEKDAYS).slice(),
+        moons: sClone(DEFAULT_EN ? DEFAULT_EN.moons.map(function (m) { return { name: m[0], cycle: m[1] }; }) : DEFAULT_MOONS),
+        eraName: DEFAULT_EN ? DEFAULT_EN.era : '新纪元',
         startYear: 1024
       };
-      await saveCal();
+      await saveCal(wid, loaded);
     }
-    if (!viewYear) { viewYear = cal.startYear || 1024; viewMonth = 0; }
+    return loaded;
   }
-  async function saveCal() {
-    const wid = WF.app.worldId;
-    if (!wid || !cal) return;
-    await WF.db.metaSet('calendar_' + wid, cal);
+  function saveCal(wid, config) {
+    wid = wid || calWorld;
+    config = config || cal;
+    if (!wid || !config) return Promise.resolve();
+    const snapshot = sClone(config);
+    const pending = (writes.get(wid) || Promise.resolve()).catch(function () {}).then(function () {
+      return WF.db.metaSet('calendar_' + wid, snapshot);
+    });
+    writes.set(wid, pending);
+    pending.then(function () { if (writes.get(wid) === pending) writes.delete(wid); }, function () {});
+    return pending;
   }
 
   /* 计算某年某月的第 d 天对应的总天数偏移 */
   function getDayOffset(year, month, day) {
-    let total = (year - (cal.startYear || 1024)) * yearLength();
+    let total = (year - (cal.startYear == null ? 1024 : cal.startYear)) * yearLength();
     for (let m = 0; m < month; m++) total += cal.months[m].days;
     return total + day - 1;
   }
@@ -57,22 +77,36 @@ WF.calendar = (function () {
 
   /* 月相计算（基于周期） */
   function moonPhase(moon, dayOffset) {
-    const phase = ((dayOffset % moon.cycle) / moon.cycle) * 8;
+    const phase = (((dayOffset % moon.cycle) + moon.cycle) % moon.cycle) / moon.cycle * 8;
     const icons = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
     return icons[Math.floor(phase) % 8];
   }
 
   /* ---------- 渲染 ---------- */
   async function render() {
+    const seq = ++renderSeq, wid = WF.app.worldId;
     const v = document.getElementById('view-calendar');
     if (!v) return;
-    if (!WF.app.worldId) { v.innerHTML = WF.app.noWorldHtml(); return; }
-    await loadCal();
-    if (!cal) return;
-
-    /* 获取时间线事件 */
-    const events = (await WF.db.peekRaw('entries')).filter(function (e) {
-      return e.worldId === WF.app.worldId && e.type === '事件';
+    if (calWorld !== wid) {
+      calWorld = wid; cal = null; loadPromise = null;
+      viewYear = 0; viewMonth = 0; selectedDate = null;
+      delete v.dataset.calendarWorldId;
+    }
+    if (!wid) { v.innerHTML = WF.app.noWorldHtml(); return; }
+    if (!cal) {
+      if (!loadPromise) loadPromise = loadCal(wid);
+      const loaded = await loadPromise;
+      if (seq !== renderSeq || wid !== WF.app.worldId) return;
+      cal = loaded;
+      viewYear = cal.startYear == null ? 1024 : cal.startYear;
+      viewMonth = 0;
+    }
+    const config = cal, year = viewYear, month = viewMonth;
+    /* 获取时间线事件；只有最新的世界/月份请求能提交 DOM。 */
+    const entries = await WF.db.peekRaw('entries');
+    if (seq !== renderSeq || wid !== WF.app.worldId || config !== cal || year !== viewYear || month !== viewMonth) return;
+    const events = entries.filter(function (e) {
+      return e.worldId === wid && e.type === '事件';
     });
 
     /* 事件按日期匹配到日历格：统一走智能日期解析（字段为空时也会从名称/正文嗅探） */
@@ -88,7 +122,7 @@ WF.calendar = (function () {
     });
 
     let html = '<div class="view-head"><div><h1><span class="he-e">📅 </span>世界日历</h1>' +
-      '<div class="sub">' + esc(cal.eraName) + ' · ' + cal.months.length + ' 个月 · 每周 ' + cal.weekdays.length + ' 天 · ' + cal.moons.length + ' 个月亮</div></div>' +
+      '<div class="sub">' + WF.t('{0} · {1} 个月 · 每周 {2} 天 · {3} 个月亮', '<span data-wf-skip>' + esc(cal.eraName) + '</span>', cal.months.length, cal.weekdays.length, cal.moons.length) + '</div></div>' +
       '<div class="head-actions">' +
       '<button class="btn" data-action="cal-settings">⚙️ 历法设置</button>' +
       '</div></div>';
@@ -96,46 +130,44 @@ WF.calendar = (function () {
     /* 年/月导航 */
     html += '<div class="cal-nav">' +
       '<button class="btn" data-action="cal-prev-month">◀</button>' +
-      '<span class="cal-title">' + esc(viewMonth < cal.months.length ? cal.months[viewMonth].name : '?') + ' · ' + esc(cal.eraName) + ' ' + viewYear + ' 年</span>' +
+      '<span class="cal-title">' + WF.t('{0} · {1} {2} 年', '<span data-wf-skip>' + esc(viewMonth < cal.months.length ? cal.months[viewMonth].name : '?') + '</span>', '<span data-wf-skip>' + esc(cal.eraName) + '</span>', viewYear) + '</span>' +
       '<button class="btn" data-action="cal-next-month">▶</button>' +
       '<button class="btn" data-action="cal-prev-year" title="上一年">◀◀</button>' +
       '<button class="btn" data-action="cal-next-year" title="下一年">▶▶</button>' +
       '</div>';
 
     /* 星期表头 */
-    html += '<div class="cal-weekdays">' +
-      cal.weekdays.map(function (w) { return '<div class="cal-wd">' + esc(w) + '</div>'; }).join('') +
+    html += '<div class="cal-weekdays" style="grid-template-columns:repeat(' + Math.max(1, cal.weekdays.length) + ',minmax(0,1fr))">' +
+      cal.weekdays.map(function (w) { return '<div class="cal-wd" data-wf-skip>' + esc(w) + '</div>'; }).join('') +
       '</div>';
 
     /* 月相指示 */
     if (cal.moons.length) {
       html += '<div class="cal-moons">' + cal.moons.map(function (m) {
-        return '<span class="cal-moon">' + moonPhase(m, getDayOffset(viewYear, viewMonth, 15)) + ' ' + esc(m.name) + '</span>';
+        return '<span class="cal-moon" data-wf-skip>' + moonPhase(m, getDayOffset(viewYear, viewMonth, 15)) + ' ' + esc(m.name) + '</span>';
       }).join('') + '</div>';
     }
 
     /* 日历格 */
     const monthDays = cal.months[viewMonth] ? cal.months[viewMonth].days : 30;
-    const wdCount = cal.weekdays.length;
-    const firstDayOfWeek = 0;   /* 每月从第一个星期开始 */
+    const wdCount = Math.max(1, cal.weekdays.length);
+    /* 把第一年第一月的第一天作为星期表头第一个星期。 */
+    const firstDayOfWeek = wdCount ? ((getDayOffset(viewYear, viewMonth, 1) % wdCount) + wdCount) % wdCount : 0;
+    const slots = firstDayOfWeek + monthDays;
 
-    html += '<div class="cal-grid" style="grid-template-columns:repeat(' + wdCount + ',1fr)">';
-    let day = 1;
-    for (let row = 0; row < Math.ceil(monthDays / wdCount); row++) {
-      for (let col = 0; col < wdCount; col++) {
-        const d = row * wdCount + col + 1;
-        if (d > monthDays) { html += '<div class="cal-day empty"></div>'; continue; }
-        const evts = dateEvents[(viewMonth) + '-' + d] || dateEvents[d + '-' + (viewMonth + 1)] || [];
+    html += '<div class="cal-grid" style="grid-template-columns:repeat(' + wdCount + ',minmax(0,1fr))">';
+    for (let slot = 0; slot < Math.ceil(slots / wdCount) * wdCount; slot++) {
+        const d = slot - firstDayOfWeek + 1;
+        if (d < 1 || d > monthDays) { html += '<div class="cal-day empty"></div>'; continue; }
         const evList = (dateEvents[viewMonth + '-' + d] || []);
         const moonIcons = cal.moons.map(function (m) { return moonPhase(m, getDayOffset(viewYear, viewMonth, d)); }).join('');
         html += '<div class="cal-day" data-action="cal-day-click" data-d="' + d + '">' +
           '<span class="cal-dnum">' + d + '</span>' +
           (moonIcons ? '<span class="cal-moons-mini">' + moonIcons + '</span>' : '') +
           (evList.length ? '<div class="cal-events">' + evList.slice(0, 3).map(function (e) {
-            return '<div class="cal-ev" data-action="timeline-open" data-id="' + esc(e.id) + '" title="' + esc(e.name) + '（点击打开条目）">' + esc(e.name.slice(0, 12)) + '</div>';
+            return '<div class="cal-ev" data-wf-skip data-action="timeline-open" data-id="' + esc(e.id) + '" title="' + esc(WF.t('{0}（点击打开条目）', e.name)) + '">' + esc(e.name.slice(0, 12)) + '</div>';
           }).join('') + (evList.length > 3 ? '<span class="e-sub">+' + (evList.length - 3) + '</span>' : '') + '</div>' : '') +
           '</div>';
-      }
     }
     html += '</div>';
 
@@ -148,16 +180,16 @@ WF.calendar = (function () {
       Object.keys(dateEvents).sort().forEach(function (key) {
         const evts = dateEvents[key];
         html += '<div style="padding:4px 0;border-bottom:1px dashed var(--border)"><b>' + key + '</b>: ' +
-          evts.map(function (e) { return esc(e.name); }).join('、') + '</div>';
+          evts.map(function (e) { return '<span data-wf-skip>' + esc(e.name) + '</span>'; }).join('、') + '</div>';
       });
       html += '</div>';
     }
 
-    /* 历法设置面板 */
-    html += /* O-260 设置面板折叠 */
+    /* 历法设置面板：只拼接一次，避免整张日历和操作控件重复显示。 */
     html += '<details class="cal-set-wrap" style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">⚙️ 历法设置（点击展开）</summary>' + renderSettings() + '</details>';
 
     v.innerHTML = html;
+    v.dataset.calendarWorldId = wid;
   }
 
   function renderSettings() {
@@ -200,31 +232,38 @@ WF.calendar = (function () {
 
   /* ---------- 动作 ---------- */
   WF.action('cal-prev-month', function () {
+    if (!ready()) return;
     viewMonth--;
     if (viewMonth < 0) { viewMonth = cal.months.length - 1; viewYear--; }
     render();
   });
   WF.action('cal-next-month', function () {
+    if (!ready()) return;
     viewMonth++;
     if (viewMonth >= cal.months.length) { viewMonth = 0; viewYear++; }
     render();
   });
-  WF.action('cal-prev-year', function () { viewYear--; render(); });
-  WF.action('cal-next-year', function () { viewYear++; render(); });
+  WF.action('cal-prev-year', function () { if (ready()) { viewYear--; return render(); } });
+  WF.action('cal-next-year', function () { if (ready()) { viewYear++; return render(); } });
   WF.action('cal-day-click', function (el) {
+    if (!ready()) return;
     const d = el.dataset.d;
     selectedDate = { y: viewYear, m: viewMonth, d: Number(d) };
     WF.toast('选中 ' + (cal.months[viewMonth] ? cal.months[viewMonth].name : '') + ' ' + d + ' 日', 'ok');
   });
   WF.action('cal-settings', function () {
-    const panel = document.querySelector('.cal-settings-panel');
+    const view = document.getElementById('view-calendar');
+    const details = view && view.querySelector('.cal-set-wrap');
+    if (!details) return;
+    details.open = true;
+    const panel = details.querySelector('.cal-settings-panel');
     if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   /* 历法设置保存（事件委托） */
   document.addEventListener('change', function (e) {
     if (!e.target.closest('.cal-settings-panel')) return;
-    if (!cal) return;
+    if (!ready()) return;
     const el = e.target;
     if (el.classList.contains('cal-month-name')) cal.months[Number(el.dataset.i)].name = el.value;
     if (el.classList.contains('cal-month-days')) cal.months[Number(el.dataset.i)].days = Math.max(1, Number(el.value) || 30);
@@ -236,8 +275,9 @@ WF.calendar = (function () {
     saveCal();
   });
   document.addEventListener('click', function (e) {
-    if (!e.target.closest('.cal-settings-panel')) return;
-    const el = e.target;
+    if (!e.target.closest('.cal-settings-panel') || !ready()) return;
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
     if (el.dataset.action === 'cal-add-month') {
       cal.months.push({ name: '新月 ' + (cal.months.length + 1), days: 30 });
       saveCal(); render();
@@ -270,12 +310,13 @@ WF.calendar = (function () {
       });
       document.querySelectorAll('.cal-era').forEach(function (inp) { cal.eraName = inp.value; });
       document.querySelectorAll('.cal-year').forEach(function (inp) { cal.startYear = Number(inp.value) || 1024; });
-      saveCal().then(function () { WF.toast('历法已保存', 'ok'); render(); });
+      const savedWorld = calWorld, savedConfig = cal;
+      saveCal().then(function () {
+        if (savedWorld !== WF.app.worldId || savedConfig !== cal) return;
+        WF.toast('历法已保存', 'ok'); render();
+      });
     }
   });
-
-  /* 侧栏视图切换 */
-  WF.action('cal-prev-year', function () { viewYear--; render(); });
 
   return { render: render };
 })();

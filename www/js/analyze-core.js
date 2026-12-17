@@ -43,6 +43,82 @@ var KEYWORDS = {
     ]
   };
 
+  /* ---------- 英文文本（规则分析的英文第一版） ----------
+     按 Markdown 标题分节；类型由英文关键词、英文字段名和名字结尾投票决定。
+     中文那套句式挖掘（「X 位于…」「X 说道」）对英文不启用。 ---------- */
+  var KEYWORDS_EN = {
+    '角色': [
+      'mage','wizard','sorcerer','sorceress','warrior','knight','queen','king','prince','princess','emperor','empress',
+      'assassin','hunter','priest','priestess','monk','thief','bard','druid','paladin','ranger','lord','lady','duke',
+      'duchess','count','countess','baron','general','captain','sailor','mercenary','blacksmith','smith','merchant',
+      'scholar','prophet','healer','guardian','messenger','spy','traitor','hero','villain','protagonist','companion',
+      'servant','apprentice','mentor','race','class','age','appearance','personality','background','abilities','skills',
+      'born','childhood','his','her','she','he'
+    ],
+    '地点': [
+      'city','harbor','harbour','port','mountains','mountain','forest','woods','desert','grassland','plains','lake',
+      'river','ocean','sea','island','isle','cave','cavern','dungeon','castle','fortress','citadel','village','town',
+      'ruins','temple','shrine','church','tower','tavern','inn','market','square','docks','lighthouse','mine','mines',
+      'workshop','academy','library','border','pass','canyon','cliff','waterfall','swamp','marsh','tundra','wilderness',
+      'continent','region','climate','terrain','population','located','stands','lies','valley','bay','coast','coastal',
+      'capital','district','bridge','gate','walls','hills','peak','peaks','shore'
+    ],
+    '阵营': [
+      'guild','alliance','empire','kingdom','republic','federation','legion','cult','sect','gang','clan','tribe',
+      'organization','organisation','faction','council','court','senate','leader','headquarters','members','charter',
+      'creed','doctrine','ideology','monopoly','allied','allies','vassal','allegiance','brotherhood','sisterhood',
+      'consortium','company','syndicate','league','founded','banner','sworn'
+    ],
+    '物品': [
+      'sword','shield','bow','spear','axe','hammer','dagger','staff','wand','scroll','potion','amulet','talisman',
+      'armor','armour','helmet','cloak','ring','necklace','belt','gem','ore','metal','timber','leather','holder',
+      'rarity','origin','effect','cost','enchanted','enchantment','artifact','relic','forged','crafted','wielded',
+      'blade','crown','orb','tome','compass','heirloom'
+    ],
+    '事件': [
+      'war','battle','conflict','rebellion','revolution','coup','invasion','siege','duel','assassination','treaty',
+      'pact','truce','marriage','succession','coronation','disaster','plague','famine','flood','earthquake','cataclysm',
+      'catastrophe','meteor','impact','eruption','outbreak','festival','celebration','expedition','discovery',
+      'invention','date','cause','outcome','aftermath','consequences','fell','erupted','storm','crater','uprising',
+      'massacre','signed'
+    ]
+  };
+  /* 英文字段名 → 类型（按小写比较） */
+  var FIELD_TYPE_MAP_EN = {
+    race: '角色', gender: '角色', sex: '角色', age: '角色', occupation: '角色', class: '角色', profession: '角色',
+    personality: '角色', appearance: '角色', role: '角色', title: '角色', alias: '角色', aliases: '角色',
+    background: '角色', likes: '角色', weaknesses: '角色', abilities: '角色', skills: '角色', species: '角色',
+    location: '地点', position: '地点', area: '地点', population: '地点', government: '地点', climate: '地点',
+    exports: '地点', founded: '地点', established: '地点', elevation: '地点', terrain: '地点', danger: '地点', region: '地点',
+    members: '阵营', stance: '阵营', status: '阵营', headquarters: '阵营', creed: '阵营', leader: '阵营', leaders: '阵营',
+    base: '阵营', allegiance: '阵营', ideology: '阵营', 'controlled by': '阵营', 'at their height': '阵营',
+    holder: '物品', owner: '物品', 'current holder': '物品', origin: '物品', material: '物品', rarity: '物品', weight: '物品',
+    power: '物品', kind: '物品',
+    date: '事件', outcome: '事件', result: '事件', cause: '事件', casualties: '事件', duration: '事件'
+  };
+  /* 「Type:」字段的值直接决定类型 */
+  var TYPE_VALUE_EN = {
+    character: '角色', person: '角色', npc: '角色', protagonist: '角色', place: '地点', location: '地点', city: '地点',
+    region: '地点', faction: '阵营', organization: '阵营', organisation: '阵营', group: '阵营', item: '物品',
+    object: '物品', artifact: '物品', event: '事件'
+  };
+  var CHAPTER_EN = [
+    [/\b(?:characters?|cast|protagonists?|people|persons|heroes)\b/i, '角色'],
+    [/\b(?:geography|locations?|places?|maps?|regions?|lands?|atlas)\b/i, '地点'],
+    [/\b(?:factions?|organizations?|organisations?|powers|guilds?|kingdoms?|houses|nations?)\b/i, '阵营'],
+    [/\b(?:chronicle|chronology|timeline|history|events?)\b/i, '事件'],
+    [/\b(?:items?|artifacts?|relics?|equipment|objects?)\b/i, '物品']
+  ];
+  /* 文档结构类标题（Chapter 3 / Overview / Appendix…），不是世界实体 */
+  var EN_NON_GEO = /^(?:chapter|part|book|volume|section|act|appendix\s*[a-z]?)\s*[0-9ivxlc]+|(?:overview|chronicle|chronology|timeline|appendix|contents|table of contents|introduction|summary|prologue|epilogue|glossary|index|notes|preface|afterword|foreword)$/i;
+  /* 名字以地理词或组织词结尾：Iron Hills / Mistveil Forest / Mithril Consortium */
+  var EN_GEO_END = /\b(?:mountains?|forest|woods?|desert|plains?|river|lake|sea|ocean|island|isle|caves?|caverns?|castle|fortress|keep|citadel|tower|temple|tavern|mines?|ruins?|coast|bay|strait|peninsula|highlands?|hills?|valley|vale|marsh|swamp|bridge|gate|pass|harbor|harbour|port|city|town|village|reach|fell|moor|shire|lands?|realm|peaks?|ridge|cliffs?|ford|crossing|fields?|gardens?|grove|road|wall|market|square|abbey|monastery|docks?)\s*$/i;
+  var EN_ORG_END = /\b(?:guild|order|empire|kingdom|republic|federation|legion|cult|church|sect|clan|tribe|council|alliance|league|company|syndicate|brotherhood|sisterhood|consortium|circle|court|assembly|house|union|society|conclave|covenant)\b\s*$/i;
+  /* 名字本身像物品或事件：The Dawnwind Compass / Battle of the Ford / Treaty of Ashford */
+  var EN_ITEM_END = /\b(?:sword|blade|shield|crown|ring|orb|staff|tome|compass|amulet|stone|gem|horn|chalice|helm|relic|scroll|lantern|key|mirror|scepter|sceptre|hammer|bow|dagger|grimoire)\s*$/i;
+  var EN_EVENT_NAME = /^(?:the\s+)?(?:war|battle|fall|siege|treaty|rise|founding|coronation|destruction|assassination|massacre|rebellion|plague|cataclysm|sacking|burning|pact|council|truce|uprising|great\s+\w+|night|day)\s+of\b|\b(?:war|battle|rebellion|massacre|plague|cataclysm|uprising)\s*$/i;
+  var EN_PERSON_TITLE = /^(?:king|queen|prince|princess|lord|lady|sir|dame|emperor|empress|high priest|high priestess|archmage|captain|general|master|elder|chief|father|mother|saint|duke|duchess|count|countess|baron|baroness)\s+\S/i;
+
   /* ---------- 按 Markdown 标题分段 ----------
      每个标题（#~######）开启一个新段：标题行 + 其下内容直到下一个标题。
      正文为空的段（如文档总标题）丢弃，避免产生空条目。 */
@@ -73,7 +149,10 @@ var KEYWORDS = {
   }
   /* 章节标题类非地理名：文档结构（第X章 / 数字编号 / 编年史 / 总览…），不是世界实体 */
   const NON_GEO_RE = /^(第\s*[0-9０-９一二三四五六七八九十百千]+|[0-9０-９]+(\.[0-9０-９]+)*|[0-9０-９一二三四五六七八九十百千]+\s*[\.、．:：])|(编年史|大事记|年表|总览|附录|目录|简介|摘要|序章|序言|后记|梗概|时间|事件|术语|路线|人物档案|关系网|剧情钩子|大陆地图|线)$/;
-  function isNonGeoName(n) { return NON_GEO_RE.test(String(n || '').trim()); }
+  function isNonGeoName(n) {
+    const s = String(n || '').trim();
+    return NON_GEO_RE.test(s) || EN_NON_GEO.test(s);
+  }
   /* 出口过滤：章节标题类名字（编年史/总览/第X章/数字编号…）一律丢弃——它们是文档结构，不是世界实体 */
   function filterNonGeo(items) {
     return (items || []).filter(function (it) {
@@ -298,30 +377,34 @@ var KEYWORDS = {
       var fieldVotes = {};
       var kept = [];
       body.split('\n').forEach(function (ln) {
-        var fm = ln.match(/^\s*([^\s：:]{1,8})\s*[:：]\s*(.{1,80})\s*$/);
-        if (fm && !/^(标签|注意|备注|说明|提示)$/.test(fm[1])) {
+        /* 英文字段名可以带一个空格（Controlled by: …） */
+        var fm = ln.match(/^\s*([^\s：:]{1,8})\s*[:：]\s*(.{1,80})\s*$/) || ln.match(/^\s*([A-Za-z][A-Za-z]* [A-Za-z][A-Za-z]*)\s*[:：]\s*(.{1,80})\s*$/);
+        if (fm && !/^(标签|注意|备注|说明|提示|note|notes|example|e\.g\.)$/i.test(fm[1])) {
           var fk = fm[1].trim(), fv = fm[2].trim();
           if (fk && fv && !/[。！？!?]/.test(fv)) {
-            if (fk === '名称' || fk === '名字' || fk === '本名' || fk === '全名') {
+            var fkLow = fk.toLowerCase();
+            if (fk === '名称' || fk === '名字' || fk === '本名' || fk === '全名' || fkLow === 'name' || fkLow === 'full name') {
               if (!titleMatch) name = name || fv;
               return;
             }
             fields[fk] = fv;
             /* 「类型/分类/类别」字段的值直接决定类型（同义词归一，权重最高）——
                修复：此前字段名『类型』固定投给物品，导致「类型：角色」被误判为物品 */
-            if (fk === '类型' || fk === '分类' || fk === '类别') {
+            if (fk === '类型' || fk === '分类' || fk === '类别' || fkLow === 'type' || fkLow === 'kind' || fkLow === 'category') {
               /* 自定义类型优先：值正好是当前世界的自定义类型名 → 直接投给它 */
               if (typeNames.indexOf(fv.trim()) !== -1) {
                 fieldVotes[fv.trim()] = (fieldVotes[fv.trim()] || 0) + 8;
               } else {
                 const SYN = { '角色': '角色', '人物': '角色', '主角': '角色', '配角': '角色', 'npc': '角色', '地点': '地点', '场景': '地点', '城市': '地点', '地区': '地点', '阵营': '阵营', '势力': '阵营', '组织': '阵营', '门派': '阵营', '公会': '阵营', '物品': '物品', '道具': '物品', '装备': '物品', '宝物': '物品', '神器': '物品', '事件': '事件', '大事记': '事件', '历史': '事件', '战役': '事件' };
                 const low = fv.trim().toLowerCase();
+                let voted = false;
                 for (const sk in SYN) {
-                  if (low === sk || low.indexOf(sk) !== -1) { fieldVotes[SYN[sk]] = (fieldVotes[SYN[sk]] || 0) + 6; break; }
+                  if (low === sk || low.indexOf(sk) !== -1) { fieldVotes[SYN[sk]] = (fieldVotes[SYN[sk]] || 0) + 6; voted = true; break; }
                 }
+                if (!voted && TYPE_VALUE_EN[low]) fieldVotes[TYPE_VALUE_EN[low]] = (fieldVotes[TYPE_VALUE_EN[low]] || 0) + 6;
               }
             } else {
-              var ft = FIELD_TYPE_MAP[fk];
+              var ft = FIELD_TYPE_MAP[fk] || FIELD_TYPE_MAP_EN[fkLow];
               if (ft) fieldVotes[ft] = (fieldVotes[ft] || 0) + 2;
             }
             return;
@@ -336,10 +419,13 @@ var KEYWORDS = {
       for (var type in KEYWORDS) {
         var kw = KEYWORDS[type];
         var score = 0;
-        kw.forEach(function (k) {
-          var regex = new RegExp(k, 'gi');
-          var matches = seg.match(regex);
-          if (matches) score += matches.length;
+        [KEYWORDS[type], KEYWORDS_EN[type]].forEach(function (list) {
+          (list || []).forEach(function (k) {
+            /* 英文关键词按整词匹配，避免 sea 命中 search */
+            var regex = k.charCodeAt(0) < 128 ? new RegExp('\\b' + k + '\\b', 'gi') : new RegExp(k, 'gi');
+            var matches = seg.match(regex);
+            if (matches) score += matches.length;
+          });
         });
         scores[type] = score;
       }
@@ -354,6 +440,7 @@ var KEYWORDS = {
       if (/地图|地理|疆域|山川/.test(curChapter)) scores['地点'] = (scores['地点'] || 0) + 4;
       if (/势力|组织|阵营|教派|门派|王国list/.test(curChapter)) scores['阵营'] = (scores['阵营'] || 0) + 4;
       if (/编年史|大事记|年表|时间线/.test(curChapter)) scores['事件'] = (scores['事件'] || 0) + 4;
+      CHAPTER_EN.forEach(function (c) { if (c[0].test(curChapter)) scores[c[1]] = (scores[c[1]] || 0) + 4; });
 
       /* 选得分最高的类型 */
       var bestType = '其他';
@@ -373,6 +460,19 @@ var KEYWORDS = {
         else if (/人名|名字|称呼/.test(seg)) bestType = '角色';
         else if (/位于|坐标|面积/.test(seg)) bestType = '地点';
         else if (/时间|发生|事件/.test(seg)) bestType = '事件';
+        else {
+          /* 英文段：关键词得分相同（都是 0）时再按字段名与名字结尾判断 */
+          const gEn = guessTypeEn(name, seg);
+          if (gEn !== '其他') bestType = gEn;
+        }
+      }
+      if (!dm) {
+        /* 英文标题里的时间：Year 1034 of the Third Age / 1024 BCE */
+        const dmEn = name.match(/\byears?\s+\d{1,5}(?:\s+of\s+(?:the\s+)?[A-Za-z][A-Za-z' ]{1,24}?)?(?=[\s,;:!?)\]]|$)|\b\d{1,5}\s*(?:BCE?|CE|AD)\b|\b[A-Za-z][A-Za-z' ]{0,24}?(?:Age|Era|Reckoning|Calendar)\s+\d{1,5}\b/i);
+        if (dmEn) {
+          fields['日期'] = dmEn[0].trim();
+          scores['事件'] = (scores['事件'] || 0) + 4;
+        }
       }
 
       /* 编年史行：标题里的时间提取为「日期」字段——时间线按日期真实排序，不再全是未定日期 */
@@ -384,7 +484,7 @@ var KEYWORDS = {
 
       /* 提取标签 */
       var tags = [];
-      var tagMatch = seg.match(/标签[：:]\s*(.+)/i);
+      var tagMatch = seg.match(/标签[：:]\s*(.+)/i) || seg.match(/^\s*tags?\s*[:：]\s*(.+)/im);
       if (tagMatch) {
         tags = tagMatch[1].split(/[,，、\s]+/).filter(function (t) { return t.length > 0 && t.length <= 10; });
       }
@@ -455,7 +555,29 @@ var KEYWORDS = {
     if (/王国|帝国|公会|商会|教团|教会|公国|诸邦|商盟|骑士|联盟|部族|部落|氏族|军团|议会|学院|神殿|圣殿|寺庙|王庭|朝廷|势力|组织/.test(name + ctx)) return '阵营';
     if (/剑|杖|书|石|杯|珠|神器|宝物|罗盘|护符|铠甲|戒指|卷轴/.test(name + ctx)) return '物品';
     if (/战争|叛乱|灾难|婚礼|加冕|毁灭|诞生|起义|签署|条约|纪元|爆发|陨落/.test(ctx)) return '事件';
-    return '其他';
+    return guessTypeEn(name, ctx);
+  }
+
+  /* 英文名字与正文的类型线索：名字结尾最可靠，其次人名头衔，正文关键词按出现次数计分 */
+  function guessTypeEn(name, ctx) {
+    const s = String(name || ''), c = String(ctx || '');
+    if (!/[A-Za-z]{2,}/.test(s + c)) return '其他';
+    if (EN_EVENT_NAME.test(s)) return '事件';
+    if (EN_ITEM_END.test(s)) return '物品';
+    if (EN_ORG_END.test(s)) return '阵营';
+    if (EN_GEO_END.test(s)) return '地点';
+    if (EN_PERSON_TITLE.test(s)) return '角色';
+    const count = function (re, text) { const m = text.match(new RegExp(re.source, re.flags.indexOf('g') === -1 ? re.flags + 'g' : re.flags)); return m ? m.length : 0; };
+    const hits = [
+      ['阵营', count(/\b(?:guild|alliance|empire|kingdom|republic|legion|cult|sect|clan|tribe|faction|council|members|headquarters|leader|charter|creed|doctrine|allegiance|brotherhood|consortium|syndicate|league)\b/gi, c)],
+      ['地点', count(/\b(?:city|town|village|harbor|harbour|port|forest|mountains?|river|lake|island|isle|castle|fortress|tower|temple|tavern|mine|coast|bay|valley|region|climate|terrain|population|located|stands|lies|capital|district|walls|gate|bridge)\b/gi, c)],
+      ['物品', count(/\b(?:sword|shield|bow|axe|hammer|dagger|staff|wand|scroll|potion|amulet|armor|armour|helmet|cloak|ring|necklace|gem|relic|artifact|blade|crown|orb|tome|compass|enchanted|forged|crafted|wielded|heirloom)\b/gi, c)],
+      ['事件', count(/\b(?:war|battle|conflict|rebellion|revolution|siege|assassination|treaty|pact|coronation|disaster|plague|famine|cataclysm|catastrophe|meteor|outbreak|festival|expedition|aftermath|consequences|erupted|massacre|uprising)\b/gi, c)],
+      ['角色', count(/\b(?:born|childhood|son|daughter|father|mother|brother|sister|wife|husband|apprentice|mentor|teacher|friend|rival|personality|appearance|age|race|class|occupation|skills?|abilities|she|he|her|his|him|they|their)\b/gi, c)]
+    ];
+    let best = '其他', bestN = 0;
+    hits.forEach(function (h) { if (h[1] > bestN) { bestN = h[1]; best = h[0]; } });
+    return best;
   }
 
   /* 通用泛称黑名单：这些高频词不是专名 */

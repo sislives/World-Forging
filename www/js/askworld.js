@@ -113,14 +113,14 @@ WF.askworld = (function () {
       const src = (h.src || []).length
         ? '<div class="ask-src">📎 依据：' + h.src.map(function (s) {
             const ev = s.type === '事件';
-            return '<a data-action="wiki-rel-open" data-id="' + WF.esc(s.id) + '" title="点击打开条目核对">' + WF.esc(s.name) + '</a>';
+            return '<a data-action="wiki-rel-open" data-id="' + WF.esc(s.id) + '" title="点击打开条目核对"><span data-wf-skip>' + WF.esc(s.name) + '</span></a>';
           }).join('　') +
           (h.src.some(function (s) { return s.type === '事件'; })
             ? '　<a class="ask-tl" data-action="ask-goto-tl" title="在时间线中查看这些事件">⏳ 查看时间线</a>'
             : '') + '</div>'
         : '';
-      return '<div class="ask-q">🙋 ' + WF.esc(h.q) + '</div><div class="ask-a prose">' + WF.md(h.a) + '</div>' + src;
-    }).join('') + (s.busy ? '<div class="ask-q">🙋 ' + WF.esc(s.pendingQ) + '</div><div class="ask-a prose ask-loading">📜 编年史官正在翻阅你的世界资料…</div>' : '');
+      return '<div class="ask-q" data-wf-skip>🙋 ' + WF.esc(h.q) + '</div><div class="ask-a prose" data-wf-skip>' + WF.md(h.a) + '</div>' + src;
+    }).join('') + (s.busy ? '<div class="ask-q" data-wf-skip>🙋 ' + WF.esc(s.pendingQ) + '</div><div class="ask-a prose ask-loading">' + WF.esc(WF.t('📜 编年史官正在翻阅你的世界资料…')) + '</div>' : '');
     log.scrollTop = log.scrollHeight;
   }
 
@@ -174,11 +174,14 @@ WF.askworld = (function () {
     const picked = pickEntries(entries || [], q || '');
     let budget = 0;
     const blocks = picked.map(function (e) {
+      /* 英文界面：字段名与内置类型名在给模型的资料里也用英文 */
+      const en = WF.lang !== 'zh';
       const fields = Object.keys(e.fields || {}).filter(function (k) { return String(e.fields[k] || '').trim(); }).slice(0, 6)
-        .map(function (k) { return k + '：' + String(e.fields[k]).slice(0, 80); }).join('；');
+        .map(function (k) { return (en ? WF.t(k) + ': ' : k + '：') + String(e.fields[k]).slice(0, 80); }).join(en ? '; ' : '；');
       const per = budget > 4500 ? 300 : 900;
       const body = String(e.body || '').replace(/\s+/g, ' ').slice(0, per);
       budget += body.length;
+      if (en) return '[' + e.name + ' (' + WF.t(e.type || '其他') + (fields ? '; ' + fields : '') + ')] ' + body;
       return '【' + e.name + '（' + (e.type || '其他') + (fields ? '；' + fields : '') + '）】' + body;
     });
     let ctx = blocks.join('\n\n');
@@ -223,14 +226,21 @@ WF.askworld = (function () {
       const histText = s.history.slice(-2).map(function (h) {
         return '问：' + h.q + '\n答：' + String(h.a).slice(0, 400);
       }).join('\n');
+      /* 英文界面：用英文提问，编年史官用英文回答 */
+      const PR = WF.lang === 'zh' ? null : {
+        sys: 'You are the chronicler of a fictional world. Answer only from [WORLD MATERIAL]. If the material does not contain the answer, say plainly "The material has no record of this". Never invent anything. Answer briefly in English. Write entry names as [[entry name]] so they become links.',
+        user: function (hist, context, q) {
+          return (hist ? '[EARLIER CONVERSATION]\n' + hist + '\n\n' : '') + '[WORLD MATERIAL]\n' + context + '\n\n[QUESTION]\n' + q;
+        }
+      };
       const t0 = Date.now();
       const data = await WF.fileimport.cloudRequest(cfg, [
-        { role: 'system', content: '你是一个虚构世界的编年史官。只依据【世界资料】回答问题；资料中没有的信息明确回答“资料中没有记载”，严禁编造。用简洁的中文回答，涉及条目名时用 [[条目名]] 双链格式。' },
-        { role: 'user', content: (histText ? '【此前对话】\n' + histText + '\n\n' : '') + '【世界资料】\n' + context + '\n\n【问题】\n' + q }
+        { role: 'system', content: PR ? PR.sys : '你是一个虚构世界的编年史官。只依据【世界资料】回答问题；资料中没有的信息明确回答“资料中没有记载”，严禁编造。用简洁的中文回答，涉及条目名时用 [[条目名]] 双链格式。' },
+        { role: 'user', content: PR ? PR.user(histText, context, q) : ((histText ? '【此前对话】\n' + histText + '\n\n' : '') + '【世界资料】\n' + context + '\n\n【问题】\n' + q) }
       ], function (m) {
         if (!currentRequest(s, request) || wid() !== worldId || viewWorldId !== worldId) return;
         const load = document.querySelector('.ask-loading');
-        if (load) load.textContent = '📜 ' + (m || '思考中…') + '（' + Math.round((Date.now() - t0) / 1000) + ' 秒）';
+        if (load) load.textContent = WF.t('📜 {0}（{1} 秒）', m || WF.t('思考中…'), Math.round((Date.now() - t0) / 1000));
       }, 120000, 1200);
       if (!currentRequest(s, request)) return;
       let c = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;

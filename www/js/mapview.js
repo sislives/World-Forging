@@ -36,11 +36,14 @@ WF.mapview = (function () {
   function imgEl() { if (_domDirty || !_img) _img = document.querySelector('.map-canvas img'); return _img; }
 
   /* ---------- 视图 ---------- */
-  async function render() {
+  async function render(job) {
+    const renderWorld = wid();
     _domDirty = true; _vp = null; _canvas = null; _img = null;
     const v = document.getElementById('view-map');
     if (!wid()) { v.innerHTML = WF.app.noWorldHtml(); return; }
-    const maps = (await WF.db.all('maps')).filter(function (m) { return m.worldId === wid(); });
+    const maps = (await WF.db.all('maps')).filter(function (m) { return m.worldId === renderWorld; });
+    if (job) job.check();
+    if (wid() !== renderWorld) return;
     if (cur) {
       if (cur.worldId !== wid()) cur = null;
       else {
@@ -62,7 +65,7 @@ WF.mapview = (function () {
         : '<div class="map-thumb map-thumb-empty">🗺️</div>';
       return '<div class="map-item' + (cur && cur.id === m.id ? ' active' : '') + '" data-action="map-open" data-id="' + m.id + '">' +
         thumb +
-        '<div style="min-width:0"><div class="e-name">' + WF.esc(m.name) + '</div>' +
+        '<div style="min-width:0"><div class="e-name" data-wf-skip>' + WF.esc(m.name) + '</div>' +
         '<div class="e-sub">' + (m.markers || []).length + ' 标记 · ' + (m.regions || []).length + ' 区域</div></div></div>';
     }).join('') : '<div class="empty"><div class="big">🗺️</div><p>还没有地图</p></div>';
     /* 缩略图异步填充：避免列表解码整张大图（8 张 × 2.5MB） */
@@ -133,7 +136,7 @@ WF.mapview = (function () {
       keys.map(function (tp) {
         const t = WF.typeIcon ? WF.typeIcon(tp) : '📌';
         const on = !hiddenGroups.has(tp);
-        return '<button class="chip' + (on ? ' on' : '') + '" data-action="map-toggle-group" data-type="' + WF.esc(tp) + '">' + t + ' ' + WF.esc(tp) + ' (' + typeCount[tp] + ')</button>';
+        return '<button class="chip' + (on ? ' on' : '') + '" data-action="map-toggle-group" data-type="' + WF.esc(tp) + '">' + t + ' ' + WF.typeLabelHtml(tp) + ' (' + typeCount[tp] + ')</button>';
       }).join('') + '</div>';
   }
 
@@ -444,7 +447,7 @@ WF.mapview = (function () {
       const pxp = p.points.map(function (pt) { return [px(pt[0]), py(pt[1])]; });
       const color = WF.esc(pathColor(p, theme));
       sh += '<path data-action="map-path-click" data-id="' + p.id + '" d="' + smoothPathD(pxp) + '" fill="none" stroke="' + color + '" stroke-width="' + (p.width || 3) + '"' + (theme === 'human' ? ' vector-effect="non-scaling-stroke"' : '') + ' stroke-linecap="round" stroke-linejoin="round"' + (p.style === 'dashed' ? ' stroke-dasharray="8 5"' : '') + ' style="cursor:pointer"/>';
-      if (p.name && p.points.length) sh += '<text x="' + px(p.points[0][0]).toFixed(1) + '" y="' + (py(p.points[0][1]) - 8).toFixed(1) + '" class="gedge-label" style="font-size:14px" fill="' + color + '">' + WF.esc(p.name) + '</text>';
+      if (p.name && p.points.length) sh += '<text data-wf-skip x="' + px(p.points[0][0]).toFixed(1) + '" y="' + (py(p.points[0][1]) - 8).toFixed(1) + '" class="gedge-label" style="font-size:14px" fill="' + color + '">' + WF.esc(p.name) + '</text>';
     });
         (cur.regions || []).forEach(function (r) {
       const editing = editRegionId === r.id;
@@ -453,7 +456,7 @@ WF.mapview = (function () {
       sh += '<polygon data-action="map-region-click" data-id="' + r.id + '" points="' + pts + '" fill="' + color + '" fill-opacity="' + (editing ? '0.32' : '0.18') + '" stroke="' + (editing ? '#f0b429' : color) + '" stroke-width="' + (editing ? '3' : '2') + '"' + (theme === 'human' ? ' vector-effect="non-scaling-stroke"' : '') + ' style="cursor:pointer"/>';
       const cx = r.points.reduce(function (a, p) { return a + px(p[0]); }, 0) / r.points.length;
       const cy = r.points.reduce(function (a, p) { return a + py(p[1]); }, 0) / r.points.length;
-      sh += '<text x="' + cx.toFixed(1) + '" y="' + cy.toFixed(1) + '" class="gedge-label" style="font-size:22px" fill="' + r.color + '">' + WF.esc(r.name) + '</text>';
+      sh += '<text data-wf-skip x="' + cx.toFixed(1) + '" y="' + cy.toFixed(1) + '" class="gedge-label" style="font-size:22px" fill="' + r.color + '">' + WF.esc(r.name) + '</text>';
       /* 顶点编辑模式：渲染可拖拽手柄 */
       if (editing) {
         r.points.forEach(function (p, pi) {
@@ -510,12 +513,12 @@ WF.mapview = (function () {
           '<img src="' + stampUrlFor(st) + '" alt="" draggable="false" style="transform:rotate(' + (st.rot || 0) + 'deg) scaleX(' + (st.flip ? -1 : 1) + ')"></div>';
       }).join('') +
       (cur.labels || []).map(function (l) {
-        return '<div class="m-label" data-action="map-label-click" data-id="' + l.id + '" style="left:' + l.x + '%;top:' + l.y + '%;color:' + l.color + ';font-size:' + (l.size || 18) + 'px">' + WF.esc(l.text) + '</div>';
+        return '<div class="m-label" data-wf-skip data-action="map-label-click" data-id="' + l.id + '" style="left:' + l.x + '%;top:' + l.y + '%;color:' + l.color + ';font-size:' + (l.size || 18) + 'px">' + WF.esc(l.text) + '</div>';
       }).join('') +
       (cur.markers || []).map(function (mk) {
         if (!markerVisible(mk)) return '';
         return '<div class="marker' + (poiOpen === mk.id ? ' poi-active' : '') + '" data-action="map-marker-click" data-id="' + mk.id + '" style="left:' + mk.x + '%;top:' + mk.y + '%">' +
-          '<div class="m-icon">' + (mk.icon || '📍') + '</div><div class="m-name">' + WF.esc(mk.name) + '</div></div>';
+          '<div class="m-icon">' + (mk.icon || '📍') + '</div><div class="m-name" data-wf-skip>' + WF.esc(mk.name) + '</div></div>';
       }).join('') +
       '<div class="clusters-layer"></div>';
 
@@ -933,7 +936,7 @@ WF.mapview = (function () {
   }
 
   /* ---------- 缩放/平移 ---------- */
-  let mapUnit = '里';                 /* 比例尺单位：里/公里/英里（点击比例尺切换） */
+  let mapUnit = WF.lang === 'zh' ? '里' : '公里';   /* 比例尺单位：里/公里/英里（点击比例尺切换）；英文界面默认公里，已保存的选择优先 */
   let viewSaveTimer = 0;
   function saveView() {
     /* 视图记忆（Kanka/Google Maps 式）：按逻辑坐标（1600×1000 逻辑里）保存中心+缩放，
@@ -1023,7 +1026,7 @@ WF.mapview = (function () {
     mapUnit = mapUnit === '里' ? '公里' : (mapUnit === '公里' ? '英里' : '里');
     try { WF.db.metaSet('mapUnit', mapUnit); } catch (e) { /* 忽略 */ }
     updateScalebar();
-    WF.toast('比例尺单位：' + mapUnit);
+    WF.toast(WF.t('比例尺单位：{0}', WF.t(mapUnit)));
   });
   /* 高德式飞行定位：平滑居中 + 标记波纹 */
   function flyTo(mk) {
@@ -1054,11 +1057,11 @@ WF.mapview = (function () {
     const li = Math.round(m.x / 100 * 1600) + ',' + Math.round(m.y / 100 * 1000);
     box.innerHTML = '<div class="map-poi-card">' +
       '<div class="mp-head"><span class="mp-icon">' + (m.icon || '📍') + '</span>' +
-      '<div style="min-width:0;flex:1"><div class="mp-name">' + WF.esc(m.name) + '</div>' +
-      '<div class="mp-sub">' + (t ? '<span class="type-badge" style="background:' + t.color + '">' + t.icon + ' ' + WF.esc(entry.type) + '</span> ' : '') + '📍 ' + li + ' 里 · ' + m.x.toFixed(1) + '%, ' + m.y.toFixed(1) + '%</div></div>' +
+      '<div style="min-width:0;flex:1"><div class="mp-name" data-wf-skip>' + WF.esc(m.name) + '</div>' +
+      '<div class="mp-sub">' + (t ? '<span class="type-badge" style="background:' + t.color + '">' + t.icon + ' ' + WF.typeLabelHtml(entry.type) + '</span> ' : '') + '📍 ' + li + ' 里 · ' + m.x.toFixed(1) + '%, ' + m.y.toFixed(1) + '%</div></div>' +
       '<button class="btn small ghost" data-action="map-poi-close">✕</button></div>' +
-        (m.note ? '<div class="mp-entry">📝 ' + WF.esc(m.note) + '</div>' : '') +
-(entry ? '<div class="mp-entry">📖 关联条目：<b>' + WF.esc(entry.name) + '</b>' + (entry.body ? '<span class="e-sub"> — ' + WF.esc(WF.mdPlain(entry.body).slice(0, 70)) + '…</span>' : '') + '</div>' : '') +
+        (m.note ? '<div class="mp-entry" data-wf-skip>📝 ' + WF.esc(m.note) + '</div>' : '') +
+(entry ? '<div class="mp-entry">' + WF.esc(WF.t('📖 关联条目：{0}{1}', '', '')) + '<b data-wf-skip>' + WF.esc(entry.name) + '</b>' + (entry.body ? '<span class="e-sub" data-wf-skip> — ' + WF.esc(WF.mdPlain(entry.body).slice(0, 70)) + '…</span>' : '') + '</div>' : '') +
       '<div class="mp-actions">' +
       (m.linkMapId ? '<button class="btn primary small" data-action="map-poi-drill" data-id="' + m.linkMapId + '" title="跳转到该标记链接的另一张地图（子地图钻取）">🗺️ 进入子地图</button>' : '') +
       (entry ? '<button class="btn primary small" data-action="map-poi-entry" data-id="' + entry.id + '">📖 查看条目</button>' : '') +
@@ -1130,55 +1133,125 @@ WF.mapview = (function () {
     }
   });
 
-  WF.action('map-new', async function () {
-    if (!wid()) return;
+  /* One owned map job. All writes retain the world captured before opening dialogs. */
+  let mapJob = null;
+  function newMapJob(worldId) {
+    if (mapJob) mapJob.cancel();
+    const controller = new AbortController();
+    let progress = null, cancelWork = null, monitor = null;
+    const job = {
+      worldId: worldId, signal: controller.signal,
+      cancel: function () {
+        if (controller.signal.aborted) return;
+        controller.abort(); clearInterval(monitor);
+        if (cancelWork) cancelWork();
+        if (progress) progress.finish();
+      },
+      check: function () {
+        if (wid() !== worldId || mapJob !== job) job.cancel();
+        if (controller.signal.aborted) { const err = new Error(WF.t('地图任务已取消或已切换世界')); err.name = 'AbortError'; throw err; }
+      },
+      stage: function (text, percent, abort) {
+        job.check(); cancelWork = abort || null;
+        if (!progress) progress = WF.progress.begin(text, { cancel: job.cancel });
+        progress.update(text, percent);
+      },
+      wait: function (promise, timeout) {
+        job.check();
+        return new Promise(function (resolve, reject) {
+          let done = false;
+          const timer = setTimeout(function () { finish(new Error(WF.t('地图处理超时，请重试'))); job.cancel(); }, timeout || 60000);
+          function aborted() { const e = new Error(WF.t('地图任务已取消或已切换世界')); e.name = 'AbortError'; finish(e); }
+          function finish(err, value) {
+            if (done) return; done = true; clearTimeout(timer);
+            controller.signal.removeEventListener('abort', aborted);
+            if (err) reject(err); else { try { job.check(); resolve(value); } catch (e) { reject(e); } }
+          }
+          controller.signal.addEventListener('abort', aborted, { once: true });
+          Promise.resolve(promise).then(function (value) { finish(null, value); }, finish);
+        });
+      },
+      finish: function () { clearInterval(monitor); if (progress) progress.finish(); if (mapJob === job) mapJob = null; }
+    };
+    mapJob = job;
+    monitor = setInterval(function () { if (wid() !== worldId) job.cancel(); }, 200);
+    return job;
+  }
+  async function readMapImage(src, job) {
+    job.check();
+    const image = new Image();
+    let cleanup;
+    const loaded = new Promise(function (resolve, reject) {
+      function abort() { image.src = ''; reject(new Error(WF.t('已取消'))); }
+      cleanup = function () { image.onload = image.onerror = null; job.signal.removeEventListener('abort', abort); };
+      job.signal.addEventListener('abort', abort, { once: true });
+      image.onload = function () { if (image.naturalWidth && image.naturalHeight) resolve(image); else reject(new Error(WF.t('地图底图读取失败'))); };
+      image.onerror = function () { reject(new Error(WF.t('地图底图读取失败'))); };
+      image.src = src;
+    });
+    try { return await job.wait(loaded, 30000); }
+    finally { cleanup(); }
+  }
+  async function saveNewMap(m, job) {
+    job.stage('正在保存地图…');
+    await job.wait(WF.db.put('maps', m));
+    job.check();
+    await job.wait(WF.app.touchWorld());
+    if (WF.wiki && WF.wiki.clearMapsIndex) WF.wiki.clearMapsIndex();
+    job.stage('正在准备地图预览…');
+    /* Decode the preview before declaring success; timeouts/errors are not success. */
+    await readMapImage(m.image, job);
+    job.check(); cur = m;
+    await job.wait(render(job));
+  }
+
+  WF.action('map-new', async function (el, event, job) {
+    if (!job.worldId) return;
     const res = await WF.openFormModal({
       title: '新建地图',
       fields: [
         { name: 'name', label: '地图名称', required: true, placeholder: '例如：艾瑟兰全图' },
-        { name: 'img', label: '地图底图（留空自动生成海域底图，无需选文件）', type: 'file' }
+        { name: 'img', label: '地图底图（留空自动生成海域底图，无需选文件）', type: 'file', raw: true }
       ], submitText: '创建'
     });
     if (!res || !res.name) return;
-    /* 不选图 → 自动生成海域底图：创建地图不再弹出文件/位置选择器 */
+    job.check();
+    job.stage(res.img ? '正在读取地图底图…' : '正在创建海域底图…');
+    await job.wait(new Promise(function (r) { setTimeout(r, 60); }));
     let imgData = res.img || null, dims = { w: 1600, h: 1000 };
-    /* O-192 超大底图先压到长边 4096 */
-    if (imgData && imgData.length > 8 * 1024 * 1024) {
-      imgData = await new Promise(function (resP) {
-        const probe = new Image();
-        probe.onload = function () {
-          try {
-            const MAX = 4096;
-            const k = Math.min(1, MAX / Math.max(probe.naturalWidth, probe.naturalHeight));
-            const cv2 = document.createElement('canvas');
-            cv2.width = Math.round(probe.naturalWidth * k);
-            cv2.height = Math.round(probe.naturalHeight * k);
-            cv2.getContext('2d').drawImage(probe, 0, 0, cv2.width, cv2.height);
-            resP(cv2.toDataURL('image/jpeg', 0.9));
-          } catch (e2) { resP(imgData); }
-        };
-        probe.onerror = function () { resP(imgData); };
-        probe.src = imgData;
-      });
-      WF.toast('底图较大，已自动压缩到长边 4096', 'ok');
+    if (imgData && typeof imgData !== 'string') {
+      const file = imgData, reader = new FileReader();
+      function stopReader() { if (reader.readyState === 1) reader.abort(); }
+      job.signal.addEventListener('abort', stopReader, { once: true });
+      try {
+        imgData = await job.wait(new Promise(function (resolve, reject) {
+          reader.onload = function () { resolve(reader.result); };
+          reader.onerror = reader.onabort = function () { reject(new Error(WF.t('地图底图读取失败'))); };
+          reader.readAsDataURL(file);
+        }), 30000);
+      } finally {
+        job.signal.removeEventListener('abort', stopReader); stopReader();
+        reader.onload = reader.onerror = reader.onabort = null;
+      }
     }
     if (imgData) {
-      dims = await new Promise(function (res2) {
-        const im = new Image();
-        im.onload = function () { res2({ w: im.naturalWidth, h: im.naturalHeight }); };
-        im.onerror = function () { res2({ w: 1600, h: 1000 }); };
-        im.src = imgData;
-      });
-    } else {
-      imgData = genSeaBase();
-    }
-    const m = { id: WF.uid(), worldId: wid(), name: res.name, image: imgData, w: dims.w, h: dims.h, terrain: null, markers: [], regions: [], labels: [], strokes: [] };
-    await WF.db.put('maps', m);
-    await WF.app.touchWorld();
-    if (WF.wiki && WF.wiki.clearMapsIndex) WF.wiki.clearMapsIndex();
-    cur = m;
+      const image = await readMapImage(imgData, job);
+      dims = { w: image.naturalWidth, h: image.naturalHeight };
+      if (Math.max(dims.w, dims.h) > 4096) {
+        job.stage('正在压缩地图底图…');
+        await job.wait(new Promise(function (r) { setTimeout(r, 30); }));
+        const k = 4096 / Math.max(dims.w, dims.h), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(dims.w * k)); cv.height = Math.max(1, Math.round(dims.h * k));
+        const ctx = cv.getContext('2d');
+        if (!ctx) throw new Error(WF.t('画布创建失败'));
+        ctx.drawImage(image, 0, 0, cv.width, cv.height);
+        imgData = cv.toDataURL('image/jpeg', 0.9); dims = { w: cv.width, h: cv.height };
+      }
+    } else imgData = genSeaBase();
+    if (!imgData || imgData === 'data:,') throw new Error(WF.t('地图底图读取失败'));
+    const m = { id: WF.uid(), worldId: job.worldId, name: res.name, image: imgData, w: dims.w, h: dims.h, terrain: null, markers: [], regions: [], labels: [], strokes: [] };
+    await saveNewMap(m, job);
     WF.toast('地图已创建', 'ok');
-    render();
   });
 
   /* 程序化海域底图：深海渐变 + 波纹 + 暗角（创建地图留空底图时使用） */
@@ -1206,16 +1279,16 @@ WF.mapview = (function () {
   }
 
   /* 根据当前世界的「地点」条目自动绘制一张手绘风地图 */
-  WF.action('map-auto', async function () {
-    if (!wid()) return;
-    const all = (await WF.db.all('entries')).filter(function (x) { return x.worldId === wid(); });
+  WF.action('map-auto', async function (el, event, job) {
+    if (!job.worldId) return;
+    const all = (await WF.db.all('entries')).filter(function (x) { return x.worldId === job.worldId; });
     const locs = all.filter(function (x) { return x.type === '地点'; });
     if (!locs.length) { WF.toast('当前世界还没有「地点」条目，无法自动绘制', 'warn'); return; }
-    const w = await WF.db.get('worlds', wid());
+    const w = await WF.db.get('worlds', job.worldId);
     const res = await WF.openFormModal({
       title: '✨ 自动绘制地图',
       fields: [
-        { name: 'name', label: '地图名称', value: (w ? w.name : '新世界') + '全图', required: true },
+        { name: 'name', label: '地图名称', value: WF.t('{0}全图', w ? w.name : WF.t('新世界')), required: true },
         { name: 'style', label: '版图形态', type: 'select', value: '0', options: [
           { value: '0', label: '随机大陆' }, { value: '1', label: '单一大岛' }, { value: '2', label: '群岛' }
         ] },
@@ -1228,11 +1301,13 @@ WF.mapview = (function () {
       submitText: '🗺️ 开始绘制'
     });
     if (!res) return;
+    job.check();
     const hintedPlaces = locs.map(function (l) { return { name: l.name, entryId: l.id, fields: l.fields || {}, body: l.body || '', hint: ruleHint(l), icon: '📍' }; });
     const reviewedPlaces = await reviewPlaceHints(locs, hintedPlaces, '确认地点方位与地形');
     if (!reviewedPlaces || !reviewedPlaces.length) { WF.toast('已取消地图生成或没有保留地点', 'warn'); return; }
+    job.check();
     /* 势力范围：阵营条目通过关系边关联的地点归入其色域 */
-    WF.progress.show('正在绘制地图…（网格与气候计算约需数秒）');
+    job.stage('正在准备地图数据…');
     await new Promise(function (r) { setTimeout(r, 60); }); /* 让进度条先渲染出来 */
     const edgesAll = await WF.db.all('edges');
     const byId = {};
@@ -1240,58 +1315,57 @@ WF.mapview = (function () {
     const factions = all.filter(function (x) { return x.type === '阵营'; }).map(function (f) {
       const members = [];
       edgesAll.forEach(function (ed) {
-        if (ed.worldId !== wid()) return;
+        if (ed.worldId !== job.worldId) return;
         if (ed.fromId === f.id) { const t = byId[ed.toId]; if (t && t.type === '地点' && members.indexOf(t.name) === -1) members.push(t.name); }
         if (ed.toId === f.id) { const t2 = byId[ed.fromId]; if (t2 && t2.type === '地点' && members.indexOf(t2.name) === -1) members.push(t2.name); }
       });
       return { name: f.name, members: members };
     }).filter(function (f) { return f.members.length; });
-    const gen = await WF.autoMapImageSmart(res.name,
+    job.stage('正在绘制地图…', null, function () { if (WF._mapGenAbort) WF._mapGenAbort(); });
+    const gen = await job.wait(WF.autoMapImageSmart(res.name,
       reviewedPlaces,
       Number(res.style) || 0, Number(res.seed) || 0, factions,
-      function (p, msg) { WF.progress.show(msg || ('正在绘制地图… ' + p + '%'), { cancel: function () { if (WF._mapGenAbort) WF._mapGenAbort(); } }); }, res.visualStyle);
-    WF.progress.hide(400);
+      function (p, msg) { job.stage(msg || '正在绘制地图…', p, function () { if (WF._mapGenAbort) WF._mapGenAbort(); }); }, res.visualStyle), 310000);
+    job.check();
     if (!gen) {
       if (WF._mapGenCancelFlag) { WF._mapGenCancelFlag = false; WF.toast('地图生成已取消', 'ok'); return; }
       WF.toast('地图生成失败（设备内存不足或超时），请重试或改用较小的版图风格', 'warn');
       return;
     }
-    const m = { id: WF.uid(), worldId: wid(), name: res.name, image: gen.image, w: gen.w, h: gen.h, visualStyle: gen.visualStyle || res.visualStyle || 'classic', terrain: gen.terrain || null, markers: gen.markers, regions: [], labels: [], strokes: [] };
-    await WF.db.put('maps', m);
-    await WF.app.touchWorld();
-    if (WF.wiki && WF.wiki.clearMapsIndex) WF.wiki.clearMapsIndex();
-    cur = m;
+    const m = { id: WF.uid(), worldId: job.worldId, name: res.name, image: gen.image, w: gen.w, h: gen.h, visualStyle: gen.visualStyle || res.visualStyle || 'classic', terrain: gen.terrain || null, markers: gen.markers, regions: [], labels: [], strokes: [] };
+    await saveNewMap(m, job);
     WF.toast('已自动绘制「' + res.name + '」，放置 ' + gen.markers.length + ' 个标记', 'ok');
-    render();
   });
 
-  WF.action('map-auto-import', async function (locEntries, importWorldId) {
+  WF.action('map-auto-import', async function (locEntries, importWorldId, job) {
     if (!Array.isArray(locEntries) || !locEntries.length) return;
-    const w = await WF.db.get('worlds', importWorldId || wid());
+    const w = await WF.db.get('worlds', job.worldId);
     const hinted = locEntries.map(function (l) { return { name: l.name, entryId: l.id, fields: l.fields || {}, body: l.body || '', hint: ruleHint(l), icon: '📍' }; });
     const reviewed = await reviewPlaceHints(locEntries, hinted, '确认导入地点的方位');
     if (!reviewed || !reviewed.length) { WF.toast('已取消地图生成或没有保留地点', 'warn'); return; }
     const res = await WF.openFormModal({
       title: '导入地点地图设置',
       fields: [
-        { name: 'name', label: '地图名称', value: (w ? w.name : '新世界') + '全图', required: true },
+        { name: 'name', label: '地图名称', value: WF.t('{0}全图', w ? w.name : WF.t('新世界')), required: true },
         { name: 'style', label: '版图形态', type: 'select', value: '0', options: [{ value: '0', label: '随机大陆' }, { value: '1', label: '单一大岛' }, { value: '2', label: '群岛' }] },
         { name: 'visualStyle', label: '制图材质', type: 'select', value: 'parchment', options: [{ value: 'classic', label: '经典地形图' }, { value: 'parchment', label: '羊皮纸古地图' }, { value: 'paper', label: '白纸现代地图' }, { value: 'nautical', label: '蓝色海图' }] },
         { name: 'seed', label: '布局种子', type: 'number', value: 0 }
       ], submitText: '🗺️ 开始绘制'
     });
     if (!res) return;
-    WF.progress.show('正在绘制导入地点地图…');
-    const gen = await WF.autoMapImageSmart(res.name, reviewed, Number(res.style) || 0, Number(res.seed) || 0, null, function (p, msg) { WF.progress.show(msg || ('正在绘制地图… ' + p + '%'), { cancel: function () { if (WF._mapGenAbort) WF._mapGenAbort(); } }); }, res.visualStyle);
-    WF.progress.hide(400);
+    job.check();
+    job.stage('正在准备地图数据…');
+    job.stage('正在绘制地图…', null, function () { if (WF._mapGenAbort) WF._mapGenAbort(); });
+    const gen = await job.wait(WF.autoMapImageSmart(res.name, reviewed, Number(res.style) || 0, Number(res.seed) || 0, null, function (p, msg) { job.stage(msg || '正在绘制地图…', p, function () { if (WF._mapGenAbort) WF._mapGenAbort(); }); }, res.visualStyle), 310000);
+    job.check();
     if (!gen) {
       if (WF._mapGenCancelFlag) { WF._mapGenCancelFlag = false; WF.toast('地图生成已取消', 'ok'); return; }
       WF.toast('地图生成失败，已保留导入条目', 'warn');
       return;
     }
-    const m = { id: WF.uid(), worldId: importWorldId || wid(), name: res.name, image: gen.image, w: gen.w, h: gen.h, visualStyle: gen.visualStyle || res.visualStyle || 'classic', terrain: gen.terrain || null, markers: gen.markers, regions: [], labels: [], strokes: [] };
-    await WF.db.put('maps', m); await WF.app.touchWorld(); cur = m;
-    WF.toast('地图已生成，共 ' + gen.markers.length + ' 个已确认地点标记', 'ok'); render();
+    const m = { id: WF.uid(), worldId: job.worldId, name: res.name, image: gen.image, w: gen.w, h: gen.h, visualStyle: gen.visualStyle || res.visualStyle || 'classic', terrain: gen.terrain || null, markers: gen.markers, regions: [], labels: [], strokes: [] };
+    await saveNewMap(m, job);
+    WF.toast('地图已生成，共 ' + gen.markers.length + ' 个已确认地点标记', 'ok');
   });
 
   /* ---------- 语义提示：规则兜底（不依赖 AI） ---------- */
@@ -1306,8 +1380,53 @@ WF.mapview = (function () {
   ];
   const SIDE_LABEL = { north:'北部', northeast:'东北', east:'东部', southeast:'东南', south:'南部', southwest:'西南', west:'西部', northwest:'西北', center:'中部', '':'未定' };
   const TERRAIN_LABEL = { mountain:'山地', forest:'森林', desert:'荒漠', lake:'湖泊/水域', plain:'平原' };
+  /* ---------- 英文界面的规则识别：北部/北境… 换成 north / northern，港/湾… 换成 harbor / bay ---------- */
+  const EN_MAP = WF.lang !== 'zh';
+  const EN_FIELD_KEYS = ['location', 'position', 'direction', 'region', 'area', 'bearing', 'where', 'situated'];
+  const EN_NON_GEO = /^(?:chapter|part|book|volume|section|act)\s+[0-9ivxlc]+|(?:overview|chronicle|chronology|timeline|appendix|contents|table of contents|introduction|summary|prologue|epilogue|glossary|index|notes)$/i;
+  const EN_SIDE_RULES = [
+    ['northeast', /\b(?:north[\s-]?east(?:ern)?|n\.?e\.)\b/i], ['northwest', /\b(?:north[\s-]?west(?:ern)?|n\.?w\.)\b/i],
+    ['southeast', /\b(?:south[\s-]?east(?:ern)?|s\.?e\.)\b/i], ['southwest', /\b(?:south[\s-]?west(?:ern)?|s\.?w\.)\b/i],
+    ['center', /\b(?:cent(?:er|re|ral)|middle|midlands?|heartlands?|heart of)\b/i],
+    ['north', /\b(?:north(?:ern|ernmost|lands?)?|far north)\b/i], ['south', /\b(?:south(?:ern|ernmost|lands?)?|far south)\b/i],
+    ['east', /\b(?:east(?:ern|ernmost|lands?)?|far east)\b/i], ['west', /\b(?:west(?:ern|ernmost|lands?)?|far west)\b/i]
+  ];
+  const EN_COAST = /\b(?:coasts?|coastal|coastline|seaside|shores?|shoreline|harbou?rs?|ports?|bays?|gulfs?|straits?|coves?|by the sea|on the sea)\b/i;
+  const EN_TERRAIN_RULES = [
+    ['mountain', /\b(?:mountains?|mountainous|peaks?|highlands?|ridges?|cliffs?|plateaus?|hills?)\b/i],
+    ['forest', /\b(?:forests?|woods|woodlands?|jungles?|groves?|thickets?)\b/i],
+    ['desert', /\b(?:deserts?|dunes?|wastelands?|arid|sands?)\b/i],
+    ['lake', /\b(?:lakes?|lakeside|swamps?|marsh(?:es|lands?)?|wetlands?|river valleys?|riverside|by the river|on the river)\b/i]
+  ];
+  const EN_PLAIN = /\b(?:plains?|grasslands?|prairies?|steppes?|meadows?|fields?)\b/i;
+  function ruleHintEn(l, h, fields) {
+    if (EN_NON_GEO.test(String(l.name || '').trim())) { h.exclude = true; h.reason = '名称像章节标题'; return h; }
+    const explicit = Object.keys(fields)
+      .filter(function (k) { return EN_FIELD_KEYS.indexOf(String(k).trim().toLowerCase()) !== -1; })
+      .map(function (k) { return fields[k] || ''; }).join(' ');
+    const name = String(l.name || ''), body = String(l.body || '').slice(0, 1600);
+    const text = explicit + ' ' + name + ' ' + body;
+    const found = EN_SIDE_RULES.filter(function (r) { return r[1].test(text); });
+    const fieldFound = EN_SIDE_RULES.filter(function (r) { return r[1].test(explicit); });
+    const chosen = fieldFound.length ? fieldFound : found;
+    if (chosen.length) {
+      const em = (fieldFound.length ? explicit : (name + ' ' + body)).match(chosen[0][1]);
+      h.side = chosen[0][0]; h.sideEvidence = em ? em[0] : '';
+      const nameL = name.toLowerCase();
+      h.sideSource = fieldFound.length ? '字段' : nameL.indexOf(String(h.sideEvidence).toLowerCase()) !== -1 ? '名称' : '正文';
+      h.sideConflict = chosen.some(function (r) { return r[0] !== h.side; });
+    }
+    h.coast = EN_COAST.test(text);
+    const tf = EN_TERRAIN_RULES.find(function (r) { return r[1].test(text); });
+    if (tf) { const tm = text.match(tf[1]); h.terrain = tf[0]; h.terrainEvidence = tm ? tm[0] : ''; }
+    else { const pm = text.match(EN_PLAIN); if (pm) { h.terrain = 'plain'; h.terrainEvidence = pm[0]; } else h.terrain = ''; }
+    h.reason = h.side ? '识别到「' + h.sideEvidence + '」' : '未发现明确方位';
+    if (h.sideConflict) h.reason += '；存在多个方位词，请确认';
+    return h;
+  }
   function ruleHint(l) {
     const h = {}, fields = l.fields || {};
+    if (EN_MAP) return ruleHintEn(l, h, fields);
     if (NON_GEO.test(String(l.name || '').trim())) { h.exclude = true; h.reason = '名称像章节标题'; return h; }
     const explicit = ['位置','方位','地理位置','所属区域','区域','方向'].map(function (key) { return fields[key] || ''; }).join(' ');
     const name = String(l.name || ''), body = String(l.body || '').slice(0, 1600);
@@ -1345,12 +1464,22 @@ WF.mapview = (function () {
           const h = hinted[i].hint, evidence = [h.sideEvidence && '方位：' + h.sideEvidence, h.terrainEvidence && '地貌：' + h.terrainEvidence, h.coast && '临海'].filter(Boolean).join(' · ') || h.reason;
           const so = sideOptions.replace('<option value="' + (h.side || '') + '">', '<option value="' + (h.side || '') + '" selected>');
           const to = terrainOptions.replace('<option value="' + (h.terrain || '') + '">', '<option value="' + (h.terrain || '') + '" selected>');
-          return '<label><input type="checkbox" name="include_' + i + '"' + (!h.exclude ? ' checked' : '') + '></label><span><b>' + WF.esc(l.name) + '</b><small>' + WF.esc(evidence) + (h.sideConflict ? ' · 待核对' : '') + '</small></span>' +
-          '<select name="side_' + i + '" aria-label="' + WF.esc(l.name) + ' 方位"' + (h.sideConflict ? ' class="needs-review"' : '') + '>' + so + '</select>' +
-          '<select name="terrain_' + i + '" aria-label="' + WF.esc(l.name) + ' 地形">' + to + '</select>';
+          return '<label><input type="checkbox" name="include_' + i + '"' + (!h.exclude ? ' checked' : '') + '></label><span><b data-wf-skip>' + WF.esc(l.name) + '</b><small><span data-wf-skip>' + WF.esc(evidence) + '</span>' + (h.sideConflict ? ' · 待核对' : '') + '</small></span>' +
+          '<select name="side_' + i + '" aria-label="' + WF.esc(WF.t('{0} 方位', l.name)) + '"' + (h.sideConflict ? ' class="needs-review"' : '') + '>' + so + '</select>' +
+          '<select name="terrain_' + i + '" aria-label="' + WF.esc(WF.t('{0} 地形', l.name)) + '">' + to + '</select>';
         }).join('') + '</div><div class="dlg-btns"><button type="button" class="btn" data-review-cancel>取消</button><button type="submit" class="btn primary">确认并绘制</button></div></form>';
+      /* 前一个弹窗的 close 事件可能仍在队列里；不要让它取消新开的地点审核。 */
+      dlg.onclose = null;
       dlg.showModal();
       const form = dlg.querySelector('form');
+      let settled = false;
+      function finish(value) {
+        if (settled || dlg.__wfToken !== token) return;
+        settled = true;
+        dlg.onclose = null;
+        resolve(value);
+        dlg.close();
+      }
       form.addEventListener('submit', function (event) {
         event.preventDefault();
         const accepted = [];
@@ -1363,21 +1492,26 @@ WF.mapview = (function () {
           if (!h.terrain) delete h.terrain;
           accepted.push(Object.assign({}, hinted[i], { hint: h }));
         });
-        dlg.close(); resolve(accepted);
+        finish(accepted);
       });
-      dlg.querySelector('[data-review-cancel]').onclick = function () { dlg.close(); if (dlg.__wfToken === token) resolve(null); };
-      dlg.onclose = function () { if (dlg.__wfToken === token && !form.dataset.submitted) resolve(null); };
-      form.addEventListener('submit', function () { form.dataset.submitted = 'true'; }, { once: true });
+      dlg.querySelector('[data-review-cancel]').onclick = function () { finish(null); };
+      setTimeout(function () {
+        if (settled || dlg.__wfToken !== token) return;
+        dlg.onclose = function () {
+          if (settled || dlg.__wfToken !== token) return;
+          settled = true; dlg.onclose = null; resolve(null);
+        };
+      }, 0);
     });
   }
 
   /* ---------- AI 语义绘制：本地 AI 模型读懂条目 → 规划方位 → 按语义落位 ---------- */
-  WF.action('map-aisemantic', async function () {
-    if (!wid()) return;
-    const all = (await WF.db.all('entries')).filter(function (x) { return x.worldId === wid(); });
+  WF.action('map-aisemantic', async function (el, event, job) {
+    if (!job.worldId) return;
+    const all = (await WF.db.all('entries')).filter(function (x) { return x.worldId === job.worldId; });
     const locs = all.filter(function (x) { return x.type === '地点'; });
     if (!locs.length) { WF.toast('当前世界还没有「地点」条目，无法绘制', 'warn'); return; }
-    const w = await WF.db.get('worlds', wid());
+    const w = await WF.db.get('worlds', job.worldId);
     const res = await WF.openFormModal({
       title: '🤖 AI 语义绘制',
       fields: [
@@ -1394,6 +1528,7 @@ WF.mapview = (function () {
       submitText: '🗺️ 开始规划'
     });
     if (!res) return;
+    job.check();
 
     /* 第一步：规则语义提示（字段证据优先），AI 仅补充缺失信息。 */
     const hinted = locs.map(function (l) { return { name: l.name, entryId: l.id, fields: l.fields || {}, body: l.body || '', hint: ruleHint(l), icon: '📍' }; });
@@ -1403,17 +1538,21 @@ WF.mapview = (function () {
     /* 第二步：已下载 AI 模型时，让模型补充/修正方位规划 */
     let aiApplied = false, note = '';
     const IS_MOBILE_DEV = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-    const cfg = await WF.fileimport.getModelConfig();
+    job.stage('正在规划地图布局…');
+    const cfg = await job.wait(WF.fileimport.getModelConfig());
     if (IS_MOBILE_DEV) {
       note = '手机设备跳过 AI 规划（防闪退），使用规则语义布局';
     } else if (cfg && cfg.modelId && cfg.modelId !== 'none' && cfg.downloaded) {
       try {
         const entriesText = locs.map(function (l) {
-          return '- ' + l.name + '（地点）：' + String(l.body || '').replace(/\s+/g, ' ').slice(0, 90);
+          return WF.lang === 'zh'
+            ? '- ' + l.name + '（地点）：' + String(l.body || '').replace(/\s+/g, ' ').slice(0, 90)
+            : '- ' + l.name + ' (location): ' + String(l.body || '').replace(/\s+/g, ' ').slice(0, 90);
         }).join('\n');
-        const plan = await WF.fileimport.aiMapPlan(entriesText, cfg.modelId, function (msg) {
-          WF.progress.show(msg, { cancel: WF.fileimport.aiCancel });
-        });
+        job.stage('正在规划地图布局…', null, WF.fileimport.aiCancel);
+        const plan = await job.wait(WF.fileimport.aiMapPlan(entriesText, cfg.modelId, function (msg) {
+          job.stage(msg || '正在规划地图布局…', null, WF.fileimport.aiCancel);
+        }), 180000);
         if (Array.isArray(plan) && plan.length) {
           const VALID_SIDE = ['north', 'south', 'east', 'west', 'center'];
           const VALID_TERRAIN = ['mountain', 'forest', 'desert', 'plain', 'lake'];
@@ -1435,15 +1574,16 @@ WF.mapview = (function () {
           else note = 'AI 规划与条目语义不符，使用规则语义';
         } else note = 'AI 未给出有效规划，使用规则语义';
       } catch (err) {
+        job.check();
         if (/已取消/.test(err.message)) { note = '已取消 AI 规划，使用规则语义'; }
         else { note = 'AI 规划失败（' + (err.message || '') + '），使用规则语义'; }
-      } finally {
-        WF.progress.hide(900);
       }
     } else {
       note = '未下载 AI 模型，使用规则语义（设置中下载后可用 AI 规划）';
     }
 
+    job.check();
+    job.stage('等待确认地点方位…');
     const reviewedHinted = await reviewPlaceHints(locs, hinted, '确认 AI 识别的地点方位');
     if (!reviewedHinted || !reviewedHinted.length) { WF.toast('已取消地图生成或没有保留地点', 'warn'); return; }
     /* 第三步：渲染（与自动绘制共用，势力范围同样生效） */
@@ -1453,45 +1593,31 @@ WF.mapview = (function () {
     const factions = all.filter(function (x) { return x.type === '阵营'; }).map(function (f) {
       const members = [];
       edgesAll.forEach(function (ed) {
-        if (ed.worldId !== wid()) return;
+        if (ed.worldId !== job.worldId) return;
         if (ed.fromId === f.id) { const t2 = byId[ed.toId]; if (t2 && t2.type === '地点' && members.indexOf(t2.name) === -1) members.push(t2.name); }
         if (ed.toId === f.id) { const t3 = byId[ed.fromId]; if (t3 && t3.type === '地点' && members.indexOf(t3.name) === -1) members.push(t3.name); }
       });
       return { name: f.name, members: members };
     }).filter(function (f) { return f.members.length; });
 
-    WF.progress.show('正在按语义布局绘制地图…（约需数秒）');
+    job.stage('正在准备地图数据…');
     await new Promise(function (r) { setTimeout(r, 60); });
-    const gen = await WF.autoMapImageSmart(res.name, reviewedHinted, Number(res.style) || 0, Number(res.seed) || 0, factions,
-      function (p, msg) { WF.progress.show(msg || ('正在按语义布局绘制… ' + p + '%'), { cancel: function () { if (WF._mapGenAbort) WF._mapGenAbort(); } }); }, res.visualStyle);
-    WF.progress.hide(400);
+    job.stage('正在绘制地图…', null, function () { if (WF._mapGenAbort) WF._mapGenAbort(); });
+    const gen = await job.wait(WF.autoMapImageSmart(res.name, reviewedHinted, Number(res.style) || 0, Number(res.seed) || 0, factions,
+      function (p, msg) { job.stage(msg || '正在绘制地图…', p, function () { if (WF._mapGenAbort) WF._mapGenAbort(); }); }, res.visualStyle), 310000);
+    job.check();
     if (!gen) {
       if (WF._mapGenCancelFlag) { WF._mapGenCancelFlag = false; WF.toast('地图生成已取消', 'ok'); return; }
       WF.toast('地图生成失败（设备内存不足或超时），请重试或改用「自动绘制」', 'warn');
       return;
     }
-    const m = { id: WF.uid(), worldId: wid(), name: res.name, image: gen.image, w: gen.w, h: gen.h, visualStyle: gen.visualStyle || res.visualStyle || 'classic', terrain: gen.terrain || null, markers: gen.markers, regions: [], labels: [], strokes: [] };
-    await WF.db.put('maps', m);
-    await WF.app.touchWorld();
-    if (WF.wiki && WF.wiki.clearMapsIndex) WF.wiki.clearMapsIndex();
-    cur = m;
+    const m = { id: WF.uid(), worldId: job.worldId, name: res.name, image: gen.image, w: gen.w, h: gen.h, visualStyle: gen.visualStyle || res.visualStyle || 'classic', terrain: gen.terrain || null, markers: gen.markers, regions: [], labels: [], strokes: [] };
+    await saveNewMap(m, job);
     WF.toast('「' + res.name + '」已绘制：' + note, 'ok');
-    render();
   });
 
-  /* 绘制入口错误兜底：任何异常都以提示呈现，不无声卡死 */
-  ['map-auto', 'map-aisemantic'].forEach(function (a) {
-    const orig = WF.actions[a];
-    if (orig) WF.actions[a] = function (el, e) {
-      return Promise.resolve(orig(el, e)).catch(function (err) {
-        try { WF.progress.hide(300); } catch (e2) { /* 忽略 */ }
-        WF.toast((a === 'map-auto' ? '自动绘制' : 'AI 语义绘制') + '失败：' + (err.message || err), 'warn');
-      });
-    };
-  });
-
-  WF.action('map-ai', async function () {
-    if (!wid()) return;
+  WF.action('map-ai', async function (el, event, job) {
+    if (!job.worldId) return;
     if (typeof WF.aiImage !== 'object' || !WF.aiImage.generateRaw) { WF.toast('AI 绘图模块未加载', 'warn'); return; }
     const cfg = await WF.aiImage.getConfig();
     if (!cfg.baseUrl) {
@@ -1511,9 +1637,9 @@ WF.mapview = (function () {
       if (!res0 || !res0.baseUrl) return;
       await WF.aiImage.saveConfig({ backend: res0.backend, baseUrl: res0.baseUrl, token: res0.token || '', apiKey: res0.token || '', model: res0.model || 'dall-e-3', customPrompt: '' });
     }
-    const all = (await WF.db.all('entries')).filter(function (x) { return x.worldId === wid(); });
+    const all = (await WF.db.all('entries')).filter(function (x) { return x.worldId === job.worldId; });
     const locs = all.filter(function (x) { return x.type === '地点'; });
-    const w = await WF.db.get('worlds', wid());
+    const w = await WF.db.get('worlds', job.worldId);
     const res = await WF.openFormModal({
       title: '🪄 AI 生成地图',
       fields: [
@@ -1523,18 +1649,14 @@ WF.mapview = (function () {
       submitText: '🪄 开始生成'
     });
     if (!res) return;
+    job.check();
     const prompt = 'fantasy world map, top-down cartography, entire continent with detailed coastlines, ' +
       'mountain ranges with snow caps, winding rivers to the sea, forests and deserts, hypsometric tinting with contour lines, ' +
       'parchment style, highly detailed, clean composition, no text, no labels, no letters, no watermark, no frame' +
       (res.extra ? ', ' + res.extra : '');
-    WF.toast('AI 地图生成中（可能 10~60 秒）…');
-    let out;
-    try {
-      out = await WF.aiImage.generateRaw(prompt);
-    } catch (e) {
-      WF.toast(e.message, 'warn');
-      return;
-    }
+    job.stage('正在生成 AI 地图…');
+    const out = await WF.aiImage.generateRaw(prompt, null, { signal: job.signal, deadline: Date.now() + 180000 });
+    job.check();
     /* 标记按黄金角螺旋分布（AI 图无地形语义，保证不重叠） */
     const markers = locs.map(function (l, i) {
       const n = Math.max(locs.length, 1);
@@ -1547,27 +1669,100 @@ WF.mapview = (function () {
         name: l.name, icon: '📍', color: '#c98f3f', entryId: l.id
       };
     });
-    const m2 = { id: WF.uid(), worldId: wid(), name: res.name, image: out.url, w: 1024, h: 1024, terrain: null, markers: markers, regions: [], labels: [], strokes: [] };
-    await WF.db.put('maps', m2);
-    await WF.app.touchWorld();
-    if (WF.wiki && WF.wiki.clearMapsIndex) WF.wiki.clearMapsIndex();
-    cur = m2;
+    const m2 = { id: WF.uid(), worldId: job.worldId, name: res.name, image: out.url, w: 1024, h: 1024, terrain: null, markers: markers, regions: [], labels: [], strokes: [] };
+    await saveNewMap(m2, job);
     WF.toast('AI 地图「' + res.name + '」已生成（' + out.backend + '），' + markers.length + ' 个标记', 'ok');
-    render();
   });
 
+  ['map-new', 'map-auto', 'map-auto-import', 'map-aisemantic', 'map-ai'].forEach(function (name) {
+    const action = WF.actions[name];
+    WF.actions[name] = async function (first, second) {
+      const origin = name === 'map-auto-import' ? (second || wid()) : wid();
+      if (!origin || origin !== wid()) return;
+      const job = newMapJob(origin);
+      try { return await action(first, second, job); }
+      catch (err) {
+        if (err.name === 'AbortError') WF.toast(WF.t('地图任务已取消或已切换世界'), 'warn');
+        else WF.toast(WF.t('地图处理失败：{0}', err.message || err), 'warn');
+      } finally { job.finish(); }
+    };
+  });
+
+  /* Export preparation is bounded/cancellable; OS save/share dialogs deliberately are not
+     timed out (a late native write must never trigger an automatic duplicate download). */
+  function mapExportJob() {
+    const controller = new AbortController();
+    const task = WF.progress.begin('正在准备导出…', { cancel: function () { controller.abort(); } });
+    return {
+      stage: function (text, percent) { task.update(text, percent); },
+      wait: function (promise, label, cleanup) {
+        return new Promise(function (resolve, reject) {
+          let done = false;
+          const timer = setTimeout(function () { finish(new Error(WF.t('{0}超时，请重试', label))); }, 30000);
+          function abort() { const err = new Error(WF.t('已取消')); err.name = 'AbortError'; finish(err); }
+          function finish(err, value) {
+            if (done) return; done = true; clearTimeout(timer);
+            controller.signal.removeEventListener('abort', abort);
+            if (cleanup) cleanup(!!err);
+            if (err) reject(err); else resolve(value);
+          }
+          controller.signal.addEventListener('abort', abort, { once: true });
+          Promise.resolve(promise).then(function (value) { finish(null, value); }, finish);
+          if (controller.signal.aborted) abort();
+        });
+      },
+      image: function (src, label) {
+        const image = new Image();
+        const loaded = new Promise(function (resolve, reject) {
+          image.onload = function () {
+            if (image.naturalWidth > 0 && image.naturalHeight > 0) resolve(image);
+            else reject(new Error(WF.t('{0}失败', label)));
+          };
+          image.onerror = function () { reject(new Error(WF.t('{0}失败', label))); };
+          image.src = src;
+        });
+        return this.wait(loaded, label, function (failed) { image.onload = image.onerror = null; if (failed) image.src = ''; });
+      },
+      finish: function () { controller.abort(); task.finish(); }
+    };
+  }
+  function mapExportResult(result, success) {
+    if (result && result.cancelled) WF.toast('已取消', 'warn');
+    else if (result && (result.saved || result.shared)) WF.toast(success, 'ok');
+    else if (result && result.dispatched) WF.toast('已发起下载，请检查下载列表', 'ok');
+    else throw new Error(WF.t('文件保存未确认'));
+    return result;
+  }
+  function mapExportError(err) {
+    const cancelled = !!err && err.name === 'AbortError';
+    const message = err && err.message || String(err);
+    WF.toast(cancelled ? WF.t('已取消') : WF.t('导出失败：{0}', message), 'warn');
+    return { saved: false, cancelled: cancelled, method: 'export', error: cancelled ? null : message };
+  }
   WF.action('map-export', async function () {
-    if (!cur || !cur.image) { WF.toast('当前没有可导出的地图', 'warn'); return; }
-    const map = cur;
-    const overlays = !!(document.getElementById('map-export-overlays') || {}).checked;
-    const terrain = overlays ? terrainBytes() : null;
-    const theme = overlays ? (mapPanel === 'draw' ? drawLayer() : mapPanel) : 'base';
+    if (!cur || !cur.image) { WF.toast('当前没有可导出的地图', 'warn'); return { saved: false, cancelled: false, method: 'export', error: 'no-map' }; }
+    let job;
     try {
-        const im = new Image();
-        await new Promise(function (resolve, reject) { im.onload = resolve; im.onerror = reject; im.src = map.image; });
+        /* Snapshot data and visibility before any asynchronous decoding or save dialog. */
+        const map = JSON.parse(JSON.stringify(cur));
+        map.markers = (cur.markers || []).filter(markerVisible).map(function (m) {
+          const copy = Object.assign({}, m); delete copy.entryId; return copy;
+        });
+        (map.stamps || []).forEach(function (s) { s.size = stampPx(s); });
+        const overlays = !!(document.getElementById('map-export-overlays') || {}).checked;
+        const terrain = overlays ? terrainBytes() : null;
+        const theme = overlays ? (mapPanel === 'draw' ? drawLayer() : mapPanel) : 'base';
+        /* themeRaster uses the current visual style: materialize it before navigation. */
+        if (terrain && THEMES.includes(theme)) themeRaster(terrain, theme);
+        job = mapExportJob(); job.stage('正在读取地图底图…', 10);
+        const im = await job.image(map.image, '地图底图读取');
         const cap = 2048, k = Math.min(1, cap / Math.max(im.naturalWidth, im.naturalHeight));
         const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
-        const g = cv.getContext('2d'); g.drawImage(im, 0, 0, cv.width, cv.height);
+        const g = cv.getContext('2d');
+        if (!g) throw new Error(WF.t('画布创建失败'));
+        job.stage('正在合成地图图层…', 35);
+        g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+        g.drawImage(im, 0, 0, cv.width, cv.height);
         if (overlays) {
         drawMapLayers(g, cv.width, cv.height, theme, map, terrain, false, im);
         const x = function (percent) { return percent / 100 * cv.width; };
@@ -1601,15 +1796,11 @@ WF.mapview = (function () {
         /* 图章合成：加载去重后的素材图，按大小/旋转/镜像绘制 */
         const stamps = map.stamps || [];
         if (stamps.length) {
-          const uniq = {};
+          job.stage('正在读取图章…', 55);
+          const uniq = Object.create(null);
           stamps.forEach(function (s) { uniq[stampUrlFor(s)] = null; });
-          await Promise.all(Object.keys(uniq).map(function (u) {
-            return new Promise(function (resolve) {
-              const im = new Image();
-              im.onload = function () { uniq[u] = im; resolve(); };
-              im.onerror = resolve;
-              im.src = u;
-            });
+          await Promise.all(Object.keys(uniq).map(async function (u) {
+            uniq[u] = await job.image(u, '图章读取');
           }));
           stamps.forEach(function (s) {
             const im = uniq[stampUrlFor(s)];
@@ -1623,56 +1814,69 @@ WF.mapview = (function () {
             g.restore();
           });
         }
-        (map.markers || []).filter(markerVisible).forEach(function (m) {
+        (map.markers || []).forEach(function (m) {
           text(m.icon || '📍', m.color || '#fff', Math.max(16, 24 * k), x(m.x), y(m.y));
           text(m.name || '', '#fff', 13 * k, x(m.x) + 9, y(m.y) + 14);
         });
         }
-        const blob = await new Promise(function (resolve) { cv.toBlob(resolve, 'image/jpeg', .9); });
-        if (!blob) throw new Error('图片编码失败');
-        await WF.download((map.name || '地图') + '-合成.jpg', blob);
-      WF.toast('地图图片已导出', 'ok');
-    } catch (e) { WF.toast('导出失败：' + (e.message || e), 'warn'); }
+        job.stage('正在编码图片…', 80);
+        const blob = await job.wait(new Promise(function (resolve) { cv.toBlob(resolve, 'image/jpeg', .9); }), '图片编码');
+        if (!blob || !blob.size || blob.type !== 'image/jpeg') throw new Error(WF.t('图片编码失败'));
+        job.finish(); /* Release owned progress before handing control to the system UI. */
+        const result = await WF.download(WF.t('{0}-合成.jpg', map.name || WF.t('地图')), blob);
+        return mapExportResult(result, WF.t('地图图片已导出'));
+    } catch (e) { return mapExportError(e); }
+    finally { if (job) job.finish(); }
   });
 
   /* ---------- 标记数据导出：CSV 表格 / Markdown 清单 ---------- */
   WF.action('map-export-poi', async function () {
-    if (!cur || !(cur.markers || []).length) { WF.toast('当前地图还没有标记', 'warn'); return; }
+    if (!cur || !(cur.markers || []).length) { WF.toast('当前地图还没有标记', 'warn'); return { saved: false, cancelled: false, method: 'export', error: 'no-markers' }; }
+    let job;
+    try {
+    const map = JSON.parse(JSON.stringify(cur));
     const res = await WF.actionDialog('导出标记数据',
-      '<p>把「' + WF.esc(cur.name || '地图') + '」的全部 ' + (cur.markers || []).length + ' 个标记导出为数据文件。</p>' +
+      '<p>把「' + (map.name ? '<span data-wf-skip>' + WF.esc(map.name) + '</span>' : WF.esc(WF.t('地图'))) + '」的全部 ' + (map.markers || []).length + ' 个标记导出为数据文件。</p>' +
       '<p class="e-sub">CSV 可用 Excel / WPS 打开；Markdown 清单保留 [[双链]]，可粘回条目图鉴。</p>',
       [
         { label: '取消', value: null, kind: 'ghost' },
         { label: '📄 CSV 表格', value: 'csv', kind: 'primary' },
         { label: '📝 Markdown 清单', value: 'md' }
       ]);
-    if (!res) return;
-    const mk = cur.markers || [];
-    const byId = {};
-    (await WF.db.all('entries')).forEach(function (e) { byId[e.id] = e; });
+    if (!res) return { saved: false, cancelled: true, method: 'dialog' };
+    if (res !== 'csv' && res !== 'md') throw new Error(WF.t('不支持的导出格式'));
+    const mk = map.markers || [];
+    const byId = Object.create(null);
+    job = mapExportJob(); job.stage('正在准备标记数据…', 30);
+    (await job.wait(WF.db.all('entries'), '标记数据读取')).forEach(function (e) {
+      if (e.worldId === map.worldId) byId[e.id] = e;
+    });
     const q = function (s) { return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"'; };
     let blob, fname;
     if (res === 'csv') {
-      let csv = '\ufeff名称,图标,X,Y,关联条目,条目类型\n';
+      let csv = '\ufeff' + WF.t('名称,图标,X,Y,关联条目,条目类型') + '\n';
       mk.forEach(function (m) {
         const en = m.entryId ? byId[m.entryId] : null;
-        csv += [q(m.name), q(m.icon || ''), (Number(m.x) || 0).toFixed(2), (Number(m.y) || 0).toFixed(2), q(en ? en.name : ''), q(en ? en.type : '')].join(',') + '\n';
+        csv += [q(m.name), q(m.icon || ''), (Number(m.x) || 0).toFixed(2), (Number(m.y) || 0).toFixed(2), q(en ? en.name : ''), q(en ? WF.typeLabel(en.type) : '')].join(',') + '\n';
       });
       blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      fname = (cur.name || '地图') + '-标记.csv';
+      fname = WF.t('{0}-标记.csv', map.name || WF.t('地图'));
     } else {
-      let md = '# ' + (cur.name || '地图') + ' · 标记清单\n\n共 ' + mk.length + ' 个标记。\n\n';
+      let md = WF.t('# {0} · 标记清单\n\n共 {1} 个标记。', map.name || WF.t('地图'), mk.length) + '\n\n';
       mk.forEach(function (m) {
         const en = m.entryId ? byId[m.entryId] : null;
-        md += '- ' + (m.icon || '📍') + ' **' + (m.name || '未命名') + '**' +
-          (en ? '（' + en.type + ' · [[' + en.name + ']]）' : '') +
-          ' `坐标 ' + (Number(m.x) || 0).toFixed(1) + ', ' + (Number(m.y) || 0).toFixed(1) + '`\n';
+        md += '- ' + (m.icon || '📍') + ' **' + (m.name || WF.t('未命名')) + '**' +
+          (en ? WF.t('（{0} · {1}）', WF.typeLabel(en.type), '[[' + en.name + ']]') : '') +
+          WF.t(' `坐标 {0}, {1}`', (Number(m.x) || 0).toFixed(1), (Number(m.y) || 0).toFixed(1)) + '\n';
       });
       blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-      fname = (cur.name || '地图') + '-标记.md';
+      fname = WF.t('{0}-标记.md', map.name || WF.t('地图'));
     }
-    await WF.download(fname, blob);
-    WF.toast('已导出 ' + mk.length + ' 个标记 → ' + fname, 'ok');
+    job.finish();
+    const result = await WF.download(fname, blob);
+    return mapExportResult(result, WF.t('已导出 {0} 个标记 → {1}', mk.length, fname));
+    } catch (e) { return mapExportError(e); }
+    finally { if (job) job.finish(); }
   });
 
   WF.action('map-delete', async function () {
@@ -1842,7 +2046,7 @@ WF.mapview = (function () {
     const cap = document.querySelector('#map-chron-panel .chron-caption');
     if (!cap || !chron) return;
     const latest = chron.events.filter(function (e) { return e.year <= chron.cur; }).pop();
-    cap.innerHTML = latest ? '📅 ' + WF.esc(latest.dateText) + ' · ' + WF.esc(latest.name) : '拖动时间轴开始';
+    cap.innerHTML = latest ? '<span data-wf-skip>📅 ' + WF.esc(latest.dateText) + ' · ' + WF.esc(latest.name) + '</span>' : '拖动时间轴开始';
   }
   function chronSync() {
     const slider = document.querySelector('#map-chron-panel [data-chron-slider]');
@@ -2045,7 +2249,7 @@ WF.mapview = (function () {
     if (!q || !cur) { list.style.display = 'none'; list.innerHTML = ''; return; }
     const hits = cur.markers.filter(function (m) { return m.name.toLowerCase().indexOf(q) !== -1; }).slice(0, 8);
     list.innerHTML = hits.length
-      ? hits.map(function (m) { return '<div class="map-search-item" data-action="map-search-go" data-id="' + m.id + '">' + (m.icon || '📍') + ' ' + WF.esc(m.name) + '</div>'; }).join('')
+      ? hits.map(function (m) { return '<div class="map-search-item" data-wf-skip data-action="map-search-go" data-id="' + m.id + '">' + (m.icon || '📍') + ' ' + WF.esc(m.name) + '</div>'; }).join('')
       : '<div class="map-search-item empty">无匹配标记</div>';
     list.style.display = 'block';
   });
@@ -2188,7 +2392,7 @@ WF.mapview = (function () {
       }
       return Math.abs(acc) / 2;
     })();
-    const areaTxt = areaL >= 10000 ? (areaL / 10000).toFixed(1) + ' 万里²' : Math.round(areaL) + ' 里²';
+    const areaTxt = areaL >= 10000 ? WF.t('{0} 万里²', (areaL / 10000).toFixed(1)) : WF.t('{0} 里²', Math.round(areaL));
     const act = await WF.actionDialog('⬡ ' + r.name, '<p class="e-sub">区域 · ' + r.points.length + ' 个顶点 · 面积 ≈ ' + areaTxt + '</p>', [
       { label: '🎯 顶点编辑', value: 'vtx', kind: 'primary' },
       { label: '✏️ 编辑', value: 'edit' },

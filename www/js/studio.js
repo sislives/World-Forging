@@ -80,14 +80,338 @@ WF.studio = (function () {
     ['核心冲突', ['告白被当成了玩笑', '约定与重要考试撞期', '社团预算被砍到零', '好友喜欢上同一个人', '家人反对继续社团', '兼职与排练时间冲突', '谣言在班级里传开', '秘密被同学发现', '两人竞选同一个职位', '毕业倒计时带来的不安', '与父母的期望背道而驰', '竞赛的对手是最好的朋友']],
     ['转折方向', ['误会的源头竟是善意', '暗恋的人其实早就知道', '看似冷漠的人最贴心', '输掉比赛却赢得更重要的东西', '要搬家的人决定留下', '日记的主人另有其人', '老师当年也是废部社团的成员', '一场大吵让关系更近了一步', '名额意外落到了自己头上', '最平凡的日常里藏着小小的奇迹']]
   ];
-  function dicePool() { return diceStyle === 'daily' ? DICE_DAILY : DICE_FANTASY; }
+  /* 英文界面：两套词库换成英文，结构相同（格子与类别仍用中文键，只换内容和显示） */
+  const EN_BANKS = WF.lang === 'zh' ? null : {
+    diceFantasy: [
+      [
+        "Trigger",
+        [
+          "A stranger arrives",
+          "An unsigned letter",
+          "The gates of a forbidden place swing open",
+          "A forbidden ritual fails",
+          "A shipment vanishes without trace",
+          "A wedding that starts too late",
+          "An old friend turns up after years away",
+          "Something strange appears in the night sky",
+          "Wanted posters cover the city",
+          "The village children keep having the same dream",
+          "The well water turns red overnight",
+          "A noble begs in the street"
+        ]
+      ],
+      [
+        "Core conflict",
+        [
+          "A lie is about to be exposed",
+          "Two sides want the same thing",
+          "An old grudge flares up in new ground",
+          "An order from above goes against conscience",
+          "A hidden identity is about to come out",
+          "A vital resource is running out",
+          "An oath pulls against a desire",
+          "The most trusted ally changes sides",
+          "The wrong person witnesses a secret",
+          "A misunderstanding grows worse with every explanation",
+          "Save another or save yourself: only one is possible"
+        ]
+      ],
+      [
+        "Turn",
+        [
+          "The truth is reversed: the victim was the one pulling the strings",
+          "The one who was lost returns in a way nobody expected",
+          "The enemy becomes the only ally",
+          "Victory plants the seed of a greater disaster",
+          "There is far less time than anyone thought",
+          "A hidden bloodline or parentage comes to light",
+          "The dead leave behind a living will",
+          "Cause and effect swap places: the effect comes first",
+          "A lifelong belief collapses on the spot",
+          "The enemy behind it all is far bigger than anyone imagined"
+        ]
+      ]
+    ],
+    diceDaily: [
+      [
+        "Trigger",
+        [
+          "A new student appears out of nowhere",
+          "A text message arrives late at night",
+          "The club is about to be shut down",
+          "Someone finds a diary that is not theirs",
+          "The usual tea shop is closing",
+          "A childhood friend says they are moving away",
+          "Preparations for the school festival begin",
+          "The rooftop door was left unlocked",
+          "The part-time shift rota changes without warning",
+          "A note starts going round the class",
+          "The groups for the school trip are announced",
+          "The family shop gets a new regular"
+        ]
+      ],
+      [
+        "Core conflict",
+        [
+          "A confession is taken as a joke",
+          "A promise clashes with an important exam",
+          "The club budget is cut to nothing",
+          "Two friends fall for the same person",
+          "The family wants the club to stop",
+          "Part-time shifts clash with rehearsals",
+          "A rumor spreads through the class",
+          "A classmate discovers the secret",
+          "Two people run for the same post",
+          "Graduation is getting closer, and so is the unease",
+          "What they want goes against their parents' hopes",
+          "The rival in the contest is their best friend"
+        ]
+      ],
+      [
+        "Turn",
+        [
+          "The misunderstanding began with kindness",
+          "The person they liked knew all along",
+          "The one who seems cold cares the most",
+          "Losing the match wins something that matters more",
+          "The one who was moving away decides to stay",
+          "The diary belongs to someone else",
+          "The teacher was in a club that was shut down too",
+          "A big row brings them closer",
+          "The place falls to them by chance",
+          "The most ordinary day hides a small miracle"
+        ]
+      ]
+    ],
+    card: {
+      "姓名": [
+        "Aveline Thorne",
+        "Corvin Ashford",
+        "Liora Vane",
+        "Kael Dunmore",
+        "Wren Halvard",
+        "Sera Nightingale",
+        "Edmund Hale",
+        "Isolde Marsh",
+        "Rowan Blackwood",
+        "Petra Ironquill",
+        "Ossian Vale",
+        "Maera Duskwell",
+        "Tobias Fenwick",
+        "Nell Copperfield",
+        "Ansel Gray",
+        "Vesper Linden",
+        "Hadrian Wolfe",
+        "Odile Fairweather",
+        "Cassian Rook",
+        "Briony Harrow"
+      ],
+      "身份": [
+        "wandering swordmaster",
+        "court apothecary",
+        "border scout",
+        "impoverished noble",
+        "caravan guard",
+        "priest of a forbidden faith",
+        "academy auditor",
+        "bounty hunter",
+        "ferry keeper",
+        "innkeeper at a way station",
+        "blacksmith's apprentice",
+        "traveling bard",
+        "imperial tax collector",
+        "gardener of rare herbs",
+        "tomb robber",
+        "harbor customs officer",
+        "village healer",
+        "stage fighter in a theater troupe",
+        "pawnbroker",
+        "guide for a merchant train"
+      ],
+      "外貌": [
+        "long silver-white hair and a mole at the corner of the left eye",
+        "bronze skin and arms covered in old scars",
+        "thin and pale, with calluses on the fingertips",
+        "fiery red curls and a face full of freckles",
+        "one eye, covered by a bone patch",
+        "tall and stooped, with a voice like a bell",
+        "white hair at a young age and a weathered face",
+        "an old burn across one side of the face",
+        "a silver ring on every finger",
+        "a family tattoo at the collarbone",
+        "always veiled, showing only the eyes",
+        "missing the top joint of one little finger",
+        "tiny bells wound into the hair that chime when walking",
+        "a slight limp but a perfectly steady step",
+        "eyes of an unusual color",
+        "an old arrow scar across the brow",
+        "small in build but remarkably agile",
+        "never without a pair of worn gloves"
+      ],
+      "性格": [
+        "hearty on the surface, suspicious underneath",
+        "quiet, but fiercely protective of their own",
+        "proud of their talent and unable to stand anyone better",
+        "timid in the way of someone too kind",
+        "drinks like a fish and never gets drunk",
+        "holds grudges but keeps their word",
+        "seems cowardly and is in fact frighteningly calm",
+        "controlling, and insists on doing everything personally",
+        "kind but stubborn to the point of obsession",
+        "careless about everything, frightening when serious",
+        "values the rules more than their life",
+        "says exactly what each listener wants to hear",
+        "impossibly stubborn about promises",
+        "slow to warm up and quick with a sharp tongue",
+        "a born onlooker",
+        "stingy with money, lavish with friends",
+        "driven to win down to the bone"
+      ],
+      "愿望": [
+        "find the sister lost years ago",
+        "buy back the family's old house",
+        "see the legendary inland sea with their own eyes",
+        "make someone apologize properly for what happened back then",
+        "save enough to open a shop of their own",
+        "be accepted by their home town again",
+        "learn how their teacher really died",
+        "live without the family name",
+        "live to eighty",
+        "leave a name in the royal chronicles",
+        "protect the companions they have now",
+        "find out who they really are",
+        "win back what was taken from their school, piece by piece",
+        "die in the land closest to home"
+      ],
+      "秘密": [
+        "cannot read",
+        "carries the birthmark from a wanted poster",
+        "stole from an employer and never paid it back",
+        "is the child of an enemy spy",
+        "has been deaf in the right ear for three years",
+        "signed a contract that must never be mentioned",
+        "keeps a banned book hidden",
+        "sends money to an enemy every month in secret",
+        "has never told anyone their real name",
+        "once survived a battle by playing dead",
+        "knows a little forbidden witchcraft",
+        "owes a fortune to a loan shark",
+        "has a right hand that is not their own",
+        "saw something they should never have seen"
+      ]
+    },
+    cardDaily: {
+      "姓名": [
+        "Maya Chen",
+        "Oliver Brooks",
+        "Priya Nair",
+        "Theo Lindqvist",
+        "Hana Sato",
+        "Lucas Ferreira",
+        "Amara Okafor",
+        "Finn Gallagher",
+        "Sofia Marino",
+        "Ethan Walsh",
+        "Leila Haddad",
+        "Noah Kim",
+        "Chloe Dubois",
+        "Mateo Alvarez",
+        "Zoe Bennett",
+        "Arjun Mehta",
+        "Grace Osei",
+        "Leo Tanaka"
+      ],
+      "身份": [
+        "transfer student",
+        "university club president",
+        "community librarian",
+        "night clerk at a convenience store",
+        "coffee shop trainee",
+        "student nurse",
+        "courier",
+        "primary school teacher",
+        "freelance illustrator",
+        "kitchen hand",
+        "junior programmer",
+        "community volunteer",
+        "flower shop owner",
+        "radio editor",
+        "repair shop apprentice",
+        "graduate studying for exams"
+      ],
+      "外貌": [
+        "shoulder-length hair and thin-rimmed glasses",
+        "curly hair and freckles across the nose",
+        "usually in a denim jacket washed almost white",
+        "neat short hair and dimples when smiling",
+        "always carrying an old canvas bag",
+        "lightly tanned, with a watch-shaped mark on the wrist",
+        "a fringe that always covers the eyebrows",
+        "fingertips stained with paint that will not wash off",
+        "untidy hair and faint shadows under the eyes",
+        "tall, and used to walking with head down",
+        "usually in a baseball cap, with spotless shoes",
+        "tidy cuffs and a work badge pinned to the chest",
+        "a scar on the cheek from childhood",
+        "usually in sportswear, with a plaster on one hand"
+      ],
+      "性格": [
+        "slow to warm up, but remembers friends' little habits",
+        "speaks plainly, then worries about having hurt someone",
+        "lists everything first and still procrastinates sometimes",
+        "laughs easily in company and goes quiet when alone",
+        "competitive, but congratulates a rival sincerely",
+        "bad at saying no and learning to set limits",
+        "complains about the trouble and acts faster than anyone",
+        "gets nervous easily but prepares with great care",
+        "loves joking and takes promises seriously",
+        "looks after others and rarely asks for help",
+        "shy with strangers and talkative with friends",
+        "thrifty, but saves up for what they love"
+      ],
+      "愿望": [
+        "get into the university of their choice",
+        "save the deposit for a place of their own",
+        "open a neighborhood coffee shop",
+        "help the family's little shop through hard times",
+        "hold a first solo exhibition",
+        "get back in touch with a friend lost years ago",
+        "get one chance to perform properly",
+        "find a job that leaves room for life",
+        "take their parents on a trip",
+        "learn to turn down unreasonable overtime",
+        "take the club to the stage before graduation",
+        "finish a first half marathon",
+        "say the apology that was put off for too long",
+        "get a story of their own published"
+      ],
+      "秘密": [
+        "is quietly preparing to change course and has not told the family",
+        "runs an anonymous art account with a modest following",
+        "still keeps the note a friend wrote before moving away",
+        "lost a borrowed book and never dared admit it",
+        "practices singing every week while claiming not to like singing",
+        "is saving for a hearing aid for a family member",
+        "once failed an exam and has pretended not to care",
+        "has secretly applied for a job in another city",
+        "wrote that unsigned thank-you letter",
+        "has been working a second job at weekends",
+        "says they do not want to enter, but the form was filled in long ago",
+        "feeds the neighbor's stray cat and hides it from a flatmate who fears cats"
+      ]
+    }
+  };
+  function dicePool() {
+    if (EN_BANKS) return diceStyle === 'daily' ? EN_BANKS.diceDaily : EN_BANKS.diceFantasy;
+    return diceStyle === 'daily' ? DICE_DAILY : DICE_FANTASY;
+  }
 
   function roll() {
     const parts = dicePool().map(function (group) {
       const arr = group[1];
       return arr[Math.floor(Math.random() * arr.length)];
     });
-    lastRoll = { parts: parts, text: '「' + parts[0] + '」＋「' + parts[1] + '」→ ' + parts[2] + '。' };
+    lastRoll = { parts: parts, text: WF.t('「{0}」＋「{1}」→ {2}。', parts[0], parts[1], parts[2]) };
     return lastRoll;
   }
 
@@ -109,8 +433,11 @@ WF.studio = (function () {
     '愿望': ['考上心仪的大学', '攒够独自租房的押金', '开一家社区咖啡店', '帮家里的小店渡过难关', '完成第一场个人画展', '和多年疏远的朋友重新联系', '获得一次正式演出的机会', '找到能兼顾生活的工作', '陪父母完成一次旅行', '学会拒绝不合理的加班', '带社团完成毕业前的演出', '跑完人生第一场半程马拉松', '把拖了很久的道歉说出口', '让自己写的故事正式发表'],
     '秘密': ['悄悄准备转专业，还没告诉家人', '匿名经营着一个小有关注的绘画账号', '一直留着好友搬家前写的纸条', '曾弄丢朋友借来的书，至今没敢承认', '每周都会去练歌，却说自己不喜欢唱歌', '正在攒钱给家人买助听器', '曾经考试失利，却一直假装毫不在意', '偷偷报名了外地的招聘面试', '那封没有署名的感谢信是自己写的', '周末一直在打第二份工', '对外说不想参赛，其实报名表早就填好了', '帮邻居照顾流浪猫，却瞒着怕猫的室友']
   };
-  function cardPool() { return cardStyle === 'daily' ? CARD_DAILY : CARD_POOLS; }
-  function cardStyleLabel() { return cardStyle === 'daily' ? '日常 / 现实' : '奇幻 / 冒险'; }
+  function cardPool() {
+    if (EN_BANKS) return cardStyle === 'daily' ? EN_BANKS.cardDaily : EN_BANKS.card;
+    return cardStyle === 'daily' ? CARD_DAILY : CARD_POOLS;
+  }
+  function cardStyleLabel() { return cardStyle === 'daily' ? WF.t('日常 / 现实') : WF.t('奇幻 / 冒险'); }
   let cardDraw = null;   /* {vals:{}, locks:{}} */
   function cardRoll() {
     if (!cardDraw) cardDraw = { vals: {}, locks: {} };
@@ -136,9 +463,9 @@ WF.studio = (function () {
       CARD_SLOTS.map(function (s) {
         const locked = !!d.locks[s];
         return '<div class="pcard' + (locked ? ' pcard-lock' : '') + '" style="flex:1;min-width:170px">' +
-          '<div style="display:flex;align-items:center;gap:6px"><b style="font-size:12px;opacity:.7">' + s + '</b>' +
+          '<div style="display:flex;align-items:center;gap:6px"><b style="font-size:12px;opacity:.7">' + WF.t(s) + '</b>' +
           '<button class="btn small" data-action="st-card-lock" data-slot="' + s + '" title="' + (locked ? '解锁' : '锁定这一格') + '">' + (locked ? '🔒' : '🔓') + '</button></div>' +
-          '<div style="margin-top:6px;font-size:13.5px;min-height:38px;cursor:text" data-action="st-card-edit" data-slot="' + s + '" title="点击手动改写这一格">' + esc(d.vals[s] || '…') + '</div></div>';
+          '<div style="margin-top:6px;font-size:13.5px;min-height:38px;cursor:text" data-action="st-card-edit" data-slot="' + s + '" title="点击手动改写这一格"><span data-wf-skip>' + esc(d.vals[s] || '…') + '</span></div></div>';
       }).join('') + '</div>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
       '<button class="btn primary" data-action="st-card-roll">🎴 重抽未锁定</button>' +
@@ -162,7 +489,7 @@ WF.studio = (function () {
     if (!cardDraw) cardRoll();
     const s = el.dataset.slot;
     const res = await WF.openFormModal({
-      title: '改写「' + s + '」',
+      title: WF.t('改写「{0}」', WF.t(s)),
       fields: [{ name: 'text', label: '内容（可自由发挥，不拘词库）', type: 'textarea', rows: 3, value: cardDraw.vals[s] || '', required: true }]
     });
     if (!res) return;
@@ -173,26 +500,26 @@ WF.studio = (function () {
     if (!cardDraw) cardRoll();
     const v = Object.assign({}, cardDraw.vals);
     const styleLabel = cardStyleLabel();
-    const styleTag = cardStyle === 'daily' ? '日常' : '奇幻';
-    const growthHint = cardStyle === 'daily' ? '补充学业、工作、家庭与人际关系……' : '补充经历、阵营、冒险与立场……';
+    const styleTag = cardStyle === 'daily' ? WF.t('日常') : WF.t('奇幻');
+    const growthHint = cardStyle === 'daily' ? WF.t('补充学业、工作、家庭与人际关系……') : WF.t('补充经历、阵营、冒险与立场……');
     const res = await WF.openFormModal({
       title: '📖 抽卡结果转为角色条目（' + styleLabel + '）',
       fields: [{ name: 'name', label: '角色名（可改）', required: true, value: v['姓名'] }]
     });
     if (!res || !res.name) return;
     const t = WF.TYPES['角色'];
-    const body = '## 外貌\n' + v['外貌'] + '\n\n## 性格\n' + v['性格'] + '\n\n## 愿望\n' + v['愿望'] + '\n\n## 成长空间\n（由' + styleLabel + '人设抽卡生成，' + growthHint + '）';
+    const body = WF.t('## 外貌\n{0}\n\n## 性格\n{1}\n\n## 愿望\n{2}\n\n## 成长空间\n（由{3}人设抽卡生成，{4}）', v['外貌'], v['性格'], v['愿望'], styleLabel, growthHint);
     const entry = {
-      id: WF.uid(), worldId: wid(), name: res.name, type: '角色', tags: ['抽卡', styleTag],
+      id: WF.uid(), worldId: wid(), name: res.name, type: '角色', tags: [WF.t('抽卡'), styleTag],
       fields: { '身份': v['身份'], '性格': v['性格'], '外貌': v['外貌'] },
       cover: WF.makeCover(res.name, t.color, t.icon),
       body: body,
-      secrets: [{ id: WF.uid(), title: '秘密（抽卡生成）', body: v['秘密'], createdAt: Date.now() }],
+      secrets: [{ id: WF.uid(), title: WF.t('秘密（抽卡生成）'), body: v['秘密'], createdAt: Date.now() }],
       favorite: false, createdAt: Date.now(), updatedAt: Date.now()
     };
     await WF.db.put('entries', entry);
     await WF.app.touchWorld();
-    WF.toast('🎴 已生成' + styleLabel + '角色「' + res.name + '」——秘密已自动放进伏笔 / 机密（默认模糊）', 'ok');
+    WF.toast(WF.t('🎴 已生成{0}角色「{1}」——秘密已自动放进伏笔 / 机密（默认模糊）', styleLabel, res.name), 'ok');
     WF.wiki.openEntry(entry.id);
   });
 
@@ -261,7 +588,7 @@ WF.studio = (function () {
         '<button class="chip' + (diceStyle === 'daily' ? ' on' : '') + '" data-action="st-style" data-which="dice" data-style="daily">🏘️ 日常 / 现实</button>' +
         '</div>' +
         '<p class="e-sub" style="margin:8px 0 12px">触发事件 × 核心冲突 × 转折方向，随机掷出一个故事种子。</p>' +
-        '<div class="st-dice-card">' + (lastRoll ? esc(lastRoll.text) : '点击下方按钮，掷出你的下一个故事…') + '</div>' +
+        '<div class="st-dice-card">' + (lastRoll ? '<span data-wf-skip>' + esc(lastRoll.text) + '</span>' : esc(WF.t('点击下方按钮，掷出你的下一个故事…'))) + '</div>' +
         '<div style="display:flex;gap:10px;margin-top:12px">' +
         '<button class="btn primary" data-action="st-dice-roll">🎲 再掷一次</button>' +
         (lastRoll ? '<button class="btn" data-action="st-dice-save">💾 存为灵感碎片</button>' : '') +
@@ -287,7 +614,7 @@ WF.studio = (function () {
 
   function ideaRow(i) {
     return '<div class="fs-row' + (i.done ? ' fs-done' : '') + '">' +
-      '<div style="min-width:0;flex:1"><div class="e-name" style="word-break:break-all">' + esc(i.text) + '</div>' +
+      '<div style="min-width:0;flex:1"><div class="e-name" style="word-break:break-all" data-wf-skip>' + esc(i.text) + '</div>' +
       '<div class="e-sub">' + WF.fmtDate(i.createdAt) + '</div></div>' +
       '<button class="btn small" data-action="st-idea-done" data-id="' + i.id + '" title="' + (i.done ? '标回待处理' : '标记已消化') + '">' + (i.done ? '↩️' : '✅') + '</button>' +
       '<button class="btn small" data-action="st-idea-toentry" data-id="' + i.id + '" title="转为条目">📖</button>' +
@@ -356,15 +683,15 @@ WF.studio = (function () {
     if (!res || !res.name) return;
     const t = WF.TYPES[res.type] || WF.TYPES['其他'];
     await WF.db.put('entries', {
-      id: WF.uid(), worldId: wid(), name: res.name, type: res.type, tags: ['灵感'],
+      id: WF.uid(), worldId: wid(), name: res.name, type: res.type, tags: [WF.t('灵感')],
       fields: {}, cover: WF.makeCover(res.name, t.color, t.icon),
-      body: it.text + '\n\n（由灵感碎片转入，可继续补充。）',
+      body: WF.t('{0}\n\n（由灵感碎片转入，可继续补充。）', it.text),
       favorite: false, createdAt: Date.now(), updatedAt: Date.now()
     });
     await WF.app.touchWorld();
     it.done = true;
     await saveIdeas();
-    WF.toast('已创建条目「' + res.name + '」，灵感标记为已消化', 'ok');
+    WF.toast(WF.t('已创建条目「{0}」，灵感标记为已消化', res.name), 'ok');
     render();
   });
 

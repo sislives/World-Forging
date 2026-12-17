@@ -512,7 +512,9 @@ WF.namegen = (function () {
   async function render() {
     const v = document.getElementById('view-namegen');
     if (!v) return;
-    const cultures = Object.keys(DATA);
+    /* 中文、日本、韩国名字是汉字写法，英文界面只提供拉丁字母的英语、俄语、法语名字 */
+    const CJK_CULTURES = ['中文', '日本', '韩国'];
+    const cultures = Object.keys(DATA).filter(function (c) { return WF.lang === 'zh' || CJK_CULTURES.indexOf(c) === -1; });
     v.innerHTML =
       '<div class="collab-wrap">' +
       '<div class="page-head"><h2>🎲 取名器</h2><p>多国名字随机生成，附中文译名、中文释义与性别标注。纯本地词库，离线可用。</p></div>' +
@@ -581,6 +583,8 @@ WF.namegen = (function () {
     const list = [];
     for (let i = 0; i < n * 4 && list.length < n; i++) {
       const r = genOne(culture, gender);
+      /* 英文界面：不附中文译名与中文释义 */
+      if (WF.lang !== 'zh') { r.cn = ''; r.meaning = ''; }
       if (!r.name || seen[r.name]) continue;
       seen[r.name] = true;
       list.push(r);
@@ -588,10 +592,10 @@ WF.namegen = (function () {
     box.innerHTML = list.map(function (r) {
       return '<div class="ng-item" data-name="' + esc(r.name) + '">' +
         '<div class="ng-body">' +
-        '<span class="ng-name">' + esc(r.name) +
-        ' ' + (r.cat ? '<span class="ng-gender m">' + ORG_ICON[r.cat] + ' ' + r.cat + '</span>' : '<span class="ng-gender ' + (r.gender === '男' ? 'm' : 'f') + '">' + (r.gender === '男' ? '♂ 男' : '♀ 女') + '</span>') + '</span>' +
-        (r.cn ? '<div class="ng-cn">🀄 ' + esc(r.cn) + '</div>' : '') +
-        (r.meaning ? '<div class="ng-mean">📖 ' + esc(r.meaning) + '</div>' : '') +
+        '<span class="ng-name" data-wf-skip>' + esc(r.name) + '</span>' +
+        ' ' + (r.cat ? '<span class="ng-gender m">' + ORG_ICON[r.cat] + ' ' + esc(WF.t(r.cat)) + '</span>' : '<span class="ng-gender ' + (r.gender === '男' ? 'm' : 'f') + '">' + esc(WF.t(r.gender === '男' ? '♂ 男' : '♀ 女')) + '</span>') +
+        (r.cn ? '<div class="ng-cn" data-wf-skip>🀄 ' + esc(r.cn) + '</div>' : '') +
+        (r.meaning ? '<div class="ng-mean" data-wf-skip>📖 ' + esc(r.meaning) + '</div>' : '') +
         '</div>' +
         '<span class="ng-ops">' +
         '<button class="btn small" data-action="namegen-copy" data-name="' + esc(r.name) + '">📋</button>' +
@@ -646,9 +650,9 @@ WF.namegen = (function () {
     panel.innerHTML = '<div class="box-label">⭐ 收藏夹（' + favs.length + '）</div>' +
       (favs.length
         ? '<div class="ng-grid">' + favs.map(function (f) {
-            return '<div class="ng-item"><div class="ng-body"><span class="ng-name">' + esc(f.name) + '</span>' +
-              (f.cn ? '<div class="ng-cn">🀄 ' + esc(f.cn) + '</div>' : '') +
-              (f.meaning ? '<div class="ng-mean">📖 ' + esc(f.meaning) + '</div>' : '') + '</div>' +
+            return '<div class="ng-item"><div class="ng-body"><span class="ng-name" data-wf-skip>' + esc(f.name) + '</span>' +
+              (f.cn ? '<div class="ng-cn" data-wf-skip>🀄 ' + esc(f.cn) + '</div>' : '') +
+              (f.meaning ? '<div class="ng-mean" data-wf-skip>📖 ' + esc(f.meaning) + '</div>' : '') + '</div>' +
               '<span class="ng-ops"><button class="btn small" data-action="namegen-copy" data-name="' + esc(f.name) + '">📋</button>' +
               '<button class="btn small danger" data-action="namegen-fav-del" data-name="' + esc(f.name) + '">✕</button></span></div>';
           }).join('') +

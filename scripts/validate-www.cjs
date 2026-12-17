@@ -10,7 +10,7 @@ const expected = [
   ...[
     'aiworker', 'analyze-core', 'analyze-worker', 'app', 'askworld',
     'boards', 'calendar', 'collab', 'db', 'epub', 'fileimport', 'graph',
-    'layout-worker', 'mammoth.min', 'mapgen-core', 'mapgen-worker', 'mapview',
+    'i18n', 'i18n-en', 'layout-worker', 'mammoth.min', 'mapgen-core', 'mapgen-worker', 'mapview',
     'markdown', 'mobile', 'namegen', 'outline', 'sample-enrich', 'share', 'snapshot',
     'studio', 'templates', 'types', 'util', 'wiki', 'writing'
   ].map(name => `js/${name}.js`),

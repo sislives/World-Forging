@@ -156,6 +156,9 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
 
   /* ---------- 渲染 ---------- */
   function esc(s) { return WF.esc(s); }
+  function outlineText(text, fallback) {
+    return text ? '<span data-wf-skip>' + esc(text) + '</span>' : esc(WF.t(fallback || ''));
+  }
 
   async function render() {
     const v = document.getElementById('view-outline');
@@ -265,7 +268,7 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
       html += '<div class="ol-corkboard">';
       let allCh = [];
       data.volumes.forEach(function (vol, vi2) {
-        const volTitle = vol.title || ('卷 ' + (vi2 + 1));
+        const volTitle = vol.title ? outlineText(vol.title) : esc(WF.t('卷 {0}', vi2 + 1));
         (vol.chapters || []).forEach(function (c, ci2) {
           allCh.push({ vol: vi2, ch: c, ci: ci2, vi: vi2, volTitle: volTitle });
         });
@@ -278,11 +281,11 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
         const pct2 = t2 > 0 ? Math.min(100, Math.round(wc / t2 * 100)) : 0;
         html += '<div class="ol-cork-card" style="border-left:4px solid ' + sc + '">';
         html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">';
-        html += '<b style="font-size:13px">' + esc(item.volTitle) + ' · ' + esc(c.title || '未命名') + '</b>';
+        html += '<b style="font-size:13px">' + item.volTitle + ' · ' + outlineText(c.title, '未命名') + '</b>';
         html += '<span class="e-sub" style="font-size:11px;color:' + sc + '">' + esc(c.status) + '</span>';
         html += '</div>';
-        if (c.pov) html += '<div class="e-sub" style="font-size:11px">👤 ' + esc(c.pov) + '</div>';
-        html += '<div class="e-sub" style="font-size:12px;margin:4px 0;overflow:hidden;max-height:36px;line-height:1.4">' + esc((c.outline || '').slice(0, 80) || '（无细纲）') + '</div>';
+        if (c.pov) html += '<div class="e-sub" style="font-size:11px">👤 ' + outlineText(c.pov) + '</div>';
+        html += '<div class="e-sub" style="font-size:12px;margin:4px 0;overflow:hidden;max-height:36px;line-height:1.4">' + outlineText((c.outline || '').slice(0, 80), '（无细纲）') + '</div>';
         html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">';
         html += '<span class="e-sub" style="font-size:11px">' + wc + ' 字' + (t2 > 0 ? ' / ' + t2 : '') + '</span>';
         html += '</div></div>';
@@ -294,7 +297,7 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
       let lines = Array.isArray(data.lines) && data.lines.length ? data.lines.slice() : ['主线'];
       const allCh2 = [];
       data.volumes.forEach(function (vol, vi2) {
-        const volTitle = vol.title || ('卷 ' + (vi2 + 1));
+        const volTitle = vol.title ? outlineText(vol.title) : esc(WF.t('卷 {0}', vi2 + 1));
         (vol.chapters || []).forEach(function (c, ci2) {
           if (!c.line) c.line = '主线';
           if (lines.indexOf(c.line) === -1) lines.push(c.line);
@@ -307,19 +310,19 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
         const c = item.ch;
         const sc = STATUS_COLOR[c.status] || STATUS_COLOR['计划中'];
         return '<div class="ol-grid-card" data-action="ol-grid-assign" data-vi="' + item.vi + '" data-ci="' + item.ci + '" style="border-top:3px solid ' + sc + '" title="点击更换所属情节线">' +
-          '<b style="font-size:12px">' + esc(c.title || '未命名') + '</b>' +
-          '<div class="e-sub" style="font-size:11px;margin-top:2px">' + esc((c.outline || '').slice(0, 46) || '（无细纲）') + '</div>' +
-          '<div class="e-sub" style="font-size:10.5px;margin-top:2px;color:' + sc + '">' + esc(c.status) + (c.pov ? ' · 👤 ' + esc(c.pov) : '') + '</div></div>';
+          '<b style="font-size:12px">' + outlineText(c.title, '未命名') + '</b>' +
+          '<div class="e-sub" style="font-size:11px;margin-top:2px">' + outlineText((c.outline || '').slice(0, 46), '（无细纲）') + '</div>' +
+          '<div class="e-sub" style="font-size:10.5px;margin-top:2px;color:' + sc + '">' + esc(c.status) + (c.pov ? ' · 👤 ' + outlineText(c.pov) : '') + '</div></div>';
       };
       html += '<div class="card collab-card">' +
         '<div class="box-label">🎬 情节网格 <span class="e-sub" style="margin-left:8px">行=情节线 · 列=章节顺序 · 每章归属一条线（点击卡片更换）</span></div>' +
         (gridNote ? '<p class="e-sub" style="margin:6px 0 0">' + gridNote + '</p>' : '') +
         (allCh2.length ?
           '<div class="ol-gridwrap"><table class="ol-grid"><thead><tr><th class="ol-grid-corner">情节线 ↓</th>' +
-          allCh2.map(function (item) { return '<th>' + esc(item.label) + '<div class="e-sub" style="font-size:10px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(item.ch.title || '未命名') + '</div></th>'; }).join('') +
+          allCh2.map(function (item) { return '<th>' + esc(item.label) + '<div class="e-sub" style="font-size:10px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + outlineText(item.ch.title, '未命名') + '</div></th>'; }).join('') +
           '</tr></thead><tbody>' +
           lines.map(function (ln) {
-            return '<tr><th class="ol-grid-line">' + esc(ln) + (lines.length > 1 ? '<button class="btn small danger" data-action="ol-grid-delline" data-line="' + esc(ln) + '" title="删除此线（章节归回主线）">✕</button>' : '') + '</th>' +
+            return '<tr><th class="ol-grid-line">' + (ln === '主线' ? esc(WF.t('主线')) : outlineText(ln)) + (lines.length > 1 ? '<button class="btn small danger" data-action="ol-grid-delline" data-line="' + esc(ln) + '" title="删除此线（章节归回主线）">✕</button>' : '') + '</th>' +
               allCh2.map(function (item) {
                 return '<td>' + (item.ch.line === ln ? gridCard(item) : '') + '</td>';
               }).join('') + '</tr>';
@@ -343,8 +346,8 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
           const sc = f.status === '已回收' ? '#2dd4bf' : '#d4a017';
           return '<div class="fs-row' + (f.status === '已回收' ? ' fs-done' : '') + '">' +
             '<div style="min-width:0;flex:1">' +
-            '<div class="e-name">' + esc(f.title) + '</div>' +
-            '<div class="e-sub">📌 埋于 ' + esc(f.plant || '未定') + ' · 💥 回收于 ' + esc(f.payoff || '未定') + (f.note ? ' · ' + esc(f.note) : '') + '</div>' +
+            '<div class="e-name" data-wf-skip>' + esc(f.title) + '</div>' +
+            '<div class="e-sub">' + WF.t('📌 埋于 {0} · 💥 回收于 {1}{2}', outlineText(f.plant, '未定'), outlineText(f.payoff, '未定'), f.note ? ' · ' + outlineText(f.note) : '') + '</div>' +
             '</div>' +
             '<span class="type-badge" style="background:' + sc + ';cursor:pointer" data-action="ol-fs-status" data-id="' + f.id + '" title="点击切换状态">' + f.status + '</span>' +
             '<button class="btn small" data-action="ol-fs-edit" data-id="' + f.id + '">✏️</button>' +
@@ -434,7 +437,7 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
           const gap = (lastVi >= 0 && lastVi < s.per.length - 1)
             ? ' <span title="第 ' + (lastVi + 1) + ' 卷之后未再出场——检查角色弧线是否被遗忘" style="cursor:help">⚠️</span>'
             : '';
-          html += '<tr' + (dim ? ' style="opacity:.45"' : '') + '><td>' + esc(s.name) + gap + (dim ? ' <span class="e-sub">（未出场）</span>' : '') + '</td>' +
+          html += '<tr' + (dim ? ' style="opacity:.45"' : '') + '><td>' + outlineText(s.name) + gap + (dim ? ' <span class="e-sub">（未出场）</span>' : '') + '</td>' +
             s.per.map(function (n) { return '<td style="text-align:center">' + (n || '·') + '</td>'; }).join('') +
             '<td style="text-align:center;position:relative"><div style="position:absolute;inset:auto 0 0 0;height:4px;background:var(--accent);border-radius:2px;opacity:.55;width:' + Math.round(s.total / maxTotal * 100) + '%"></div>' + s.total + '</td></tr>';
         });
@@ -469,7 +472,7 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
               /* 图例 */
               const lx = 40 + si * 90;
               html += '<rect x="' + lx + '" y="2" width="10" height="3" fill="' + color + '"/>';
-              html += '<text x="' + (lx + 14) + '" y="8" font-size="10" fill="var(--text)">' + esc(s3.name) + '</text>';
+              html += '<text data-wf-skip x="' + (lx + 14) + '" y="8" font-size="10" fill="var(--text)">' + esc(s3.name) + '</text>';
             });
             html += '</svg>';
           }
@@ -495,12 +498,12 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
           mx.forEach(function (row) { row.forEach(function (v) { if (v > mxMax) mxMax = v; }); });
           html += '<div style="margin-top:18px"><b>🔥 章节 × 角色 出场热力</b>' +
             '<div class="ol-heatmap" style="overflow-x:auto;margin-top:8px"><table>' +
-            '<tr><th style="position:sticky;left:0;background:var(--panel,#1a1f2e)"></th>' + shownCh.map(function (f) { return '<th title="' + esc(f.full) + '">' + esc(f.label) + '</th>'; }).join('') + '</tr>' +
+            '<tr><th style="position:sticky;left:0;background:var(--panel,#1a1f2e)"></th>' + shownCh.map(function (f) { return '<th data-wf-skip title="' + esc(f.full) + '">' + esc(f.label) + '</th>'; }).join('') + '</tr>' +
             topM.map(function (s4, ri) {
-              return '<tr><th style="position:sticky;left:0;background:var(--panel,#1a1f2e);text-align:left;white-space:nowrap">' + esc(s4.name) + '</th>' +
+              return '<tr><th data-wf-skip style="position:sticky;left:0;background:var(--panel,#1a1f2e);text-align:left;white-space:nowrap">' + esc(s4.name) + '</th>' +
                 mx[ri].map(function (v) {
                   const op = v ? (0.14 + 0.72 * v / mxMax) : 0.03;
-                  return '<td style="background:rgba(124,108,255,' + op.toFixed(2) + ')" title="' + esc(s4.name) + ' ×' + v + '">' + (v || '') + '</td>';
+                  return '<td data-wf-skip style="background:rgba(124,108,255,' + op.toFixed(2) + ')" title="' + esc(s4.name) + ' ×' + v + '">' + (v || '') + '</td>';
                 }).join('') + '</tr>';
             }).join('') +
             '</table></div><p class="e-sub" style="margin-top:6px">颜色越深出场越多；整列空白的那章，可能缺了这条线的戏份。</p></div>';
@@ -658,13 +661,35 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
     const q = (ch.title || '') + ' ' + (ch.outline || '') + ' ' + (ch.pov || '') + ' ' + before.slice(-300);
     let context = '';
     try { context = WF.askworld.pickContext(q, (await WF.db.peekRaw('entries')).filter(function (e) { return e.worldId === wid(); }), 5000); } catch (eCtx) { /* 忽略 */ }
-    const sys = '你是资深小说作家，正在协助作者写一章小说正文。只输出正文内容：不要解释、不要复述要求、不要代码块围栏。保持作者已有文风，人物、地名、事实必须与【设定资料】一致。';
+    /* 英文界面：提示词换成英文，AI 用英文写作 */
+    const PR = WF.lang === 'zh' ? null : {
+      sys: "You are an experienced novelist helping the author write a chapter. Output only the manuscript text: no explanations, no restating of the request, no code fences. Keep the author's voice. Characters, place names and facts must agree with [SETTING MATERIAL].",
+      head: function (ch) { return '[CHAPTER TITLE] ' + (ch.title || 'Untitled') + '\n[CHAPTER OUTLINE] ' + (ch.outline || '(none)'); },
+      u: {
+        continue: function (context, ch, before) {
+          return 'Continue naturally for 300 to 500 words from the end of the current text.\n\n[SETTING MATERIAL]\n' + context + '\n\n' + PR.head(ch) + '\n\n[END OF THE CURRENT TEXT]\n' + before.slice(-1200);
+        },
+        expand: function (context, sel) {
+          return 'Expand [THE PASSAGE] with more detail (detail, action, inner thought) to about 2 to 3 times its length. Output the expanded passage only.\n\n[SETTING MATERIAL]\n' + context + '\n\n[THE PASSAGE]\n' + sel;
+        },
+        describe: function (context, sel) {
+          return 'Add sensory description to [THE PASSAGE] (sight, sound, smell, touch, temperature) so the scene feels solid. Output the enriched passage only.\n\n[SETTING MATERIAL]\n' + context + '\n\n[THE PASSAGE]\n' + sel;
+        },
+        polish: function (context, sel) {
+          return 'Polish [THE PASSAGE]: fix awkward wording and improve the prose while keeping every fact and a similar length. Output the polished passage only.\n\n[THE PASSAGE]\n' + sel;
+        },
+        brainstorm: function (context, ch, before) {
+          return 'From the chapter outline and the text so far, suggest 3 different directions the plot could take (numbered, 2 to 3 sentences each).\n\n[SETTING MATERIAL]\n' + context + '\n\n' + PR.head(ch) + '\n\n[END OF THE CURRENT TEXT]\n' + before.slice(-600);
+        }
+      }
+    };
+    const sys = PR ? PR.sys : '你是资深小说作家，正在协助作者写一章小说正文。只输出正文内容：不要解释、不要复述要求、不要代码块围栏。保持作者已有文风，人物、地名、事实必须与【设定资料】一致。';
     const MODES = {
-      'continue': { label: '续写', needSel: false, u: function () { return '请从当前文字的结尾自然续写 300-500 字。\n\n【设定资料】\n' + context + '\n\n【章节标题】' + (ch.title || '未命名') + '\n【本章细纲】' + (ch.outline || '（无）') + '\n\n【当前正文结尾】\n' + before.slice(-1200); } },
-      'expand': { label: '扩写', needSel: true, u: function () { return '把【选段】扩写得更细致（细节、动作、心理），长度约为原文 2-3 倍，直接输出扩写后的段落。\n\n【设定资料】\n' + context + '\n\n【选段】\n' + sel; } },
-      'describe': { label: '描写', needSel: true, u: function () { return '给【选段】加入五感描写（视觉/听觉/嗅觉/触感/温度），画面更立体。直接输出增强后的段落。\n\n【设定资料】\n' + context + '\n\n【选段】\n' + sel; } },
-      'polish': { label: '润色', needSel: true, u: function () { return '润色【选段】：修语病、提升文字质感，保留全部事实，长度与原文相近。直接输出润色后段落。\n\n【选段】\n' + sel; } },
-      'brainstorm': { label: '头脑风暴', needSel: false, u: function () { return '基于本章细纲和已有正文，给出 3 个不同的剧情走向建议（编号列出，每个 2-3 句）。\n\n【设定资料】\n' + context + '\n\n【章节标题】' + (ch.title || '未命名') + '\n【本章细纲】' + (ch.outline || '（无）') + '\n\n【当前正文结尾】\n' + before.slice(-600); } }
+      'continue': { label: '续写', needSel: false, u: function () { return PR ? PR.u.continue(context, ch, before) : '请从当前文字的结尾自然续写 300-500 字。\n\n【设定资料】\n' + context + '\n\n【章节标题】' + (ch.title || '未命名') + '\n【本章细纲】' + (ch.outline || '（无）') + '\n\n【当前正文结尾】\n' + before.slice(-1200); } },
+      'expand': { label: '扩写', needSel: true, u: function () { return PR ? PR.u.expand(context, sel) : '把【选段】扩写得更细致（细节、动作、心理），长度约为原文 2-3 倍，直接输出扩写后的段落。\n\n【设定资料】\n' + context + '\n\n【选段】\n' + sel; } },
+      'describe': { label: '描写', needSel: true, u: function () { return PR ? PR.u.describe(context, sel) : '给【选段】加入五感描写（视觉/听觉/嗅觉/触感/温度），画面更立体。直接输出增强后的段落。\n\n【设定资料】\n' + context + '\n\n【选段】\n' + sel; } },
+      'polish': { label: '润色', needSel: true, u: function () { return PR ? PR.u.polish(context, sel) : '润色【选段】：修语病、提升文字质感，保留全部事实，长度与原文相近。直接输出润色后段落。\n\n【选段】\n' + sel; } },
+      'brainstorm': { label: '头脑风暴', needSel: false, u: function () { return PR ? PR.u.brainstorm(context, ch, before) : '基于本章细纲和已有正文，给出 3 个不同的剧情走向建议（编号列出，每个 2-3 句）。\n\n【设定资料】\n' + context + '\n\n【章节标题】' + (ch.title || '未命名') + '\n【本章细纲】' + (ch.outline || '（无）') + '\n\n【当前正文结尾】\n' + before.slice(-600); } }
     };
     const m = MODES[mode];
     if (!m) return;
@@ -714,7 +739,7 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
     ov.className = 'immersive-overlay';
     ov.innerHTML =
       '<div class="immersive-bar">' +
-      '<span class="immersive-title">📝 ' + esc(ch.title || '未命名章节') + '</span>' +
+      '<span class="immersive-title" data-wf-skip>📝 ' + esc(ch.title || WF.t('未命名章节')) + '</span>' +
       '<span class="immersive-wc" id="immersive-wc"></span>' +
       '<button class="btn small" data-action="immersive-close">✕ 退出全屏（Esc）</button>' +
       '</div>' +
@@ -804,22 +829,22 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
   }
   async function buildMd() {
     const L = [];
-    L.push('# 故事大纲\n');
+    L.push('# ' + WF.t('故事大纲') + '\n');
     if (data.synopsis) L.push(String(data.synopsis).trim() + '\n');
     data.volumes.forEach(function (vol, vi) {
-      L.push('\n## 卷 ' + (vi + 1) + '：' + (vol.title || '（未命名卷）') + '\n');
+      L.push('\n' + WF.t('## 卷 {0}：{1}', vi + 1, vol.title || WF.t('（未命名卷）')) + '\n');
       if (vol.summary) L.push(String(vol.summary).trim() + '\n');
       (vol.chapters || []).forEach(function (c, ci) {
-        L.push('\n### ' + (vi + 1) + '.' + (ci + 1) + ' ' + (c.title || '（未命名章）') + '　[' + (c.status || '计划中') + ']' + (c.target ? '　目标 ' + c.target + ' 字' : '') + '\n');
-        if (c.outline) L.push('**细纲**：' + String(c.outline).trim() + '\n');
+        L.push('\n### ' + (vi + 1) + '.' + (ci + 1) + ' ' + (c.title || WF.t('（未命名章）')) + WF.t('　[{0}]', WF.t(c.status || '计划中')) + (c.target ? '　' + WF.t('目标 {0} 字', c.target) : '') + '\n');
+        if (c.outline) L.push(WF.t('**细纲**：{0}', String(c.outline).trim()) + '\n');
         if (c.content) L.push(String(c.content).trim() + '\n');
       });
     });
     const fs = await loadForeshadowForExport();
     if (fs.length) {
-      L.push('\n## 🎯 伏笔（' + fs.length + '）\n');
+      L.push('\n' + WF.t('## 🎯 伏笔（{0}）', fs.length) + '\n');
       fs.forEach(function (f) {
-        L.push('- **' + f.title + '**' + (f.plant ? '（埋设：' + f.plant : '') + (f.payoff ? (f.plant ? '，回收：' : '（回收：') + f.payoff : '') + (f.plant || f.payoff ? '）' : '') + (f.status === '已回收' ? ' ✅' : '') + (f.note ? '　' + f.note : ''));
+        L.push('- **' + f.title + '**' + (f.plant ? WF.t('（埋设：{0}', f.plant) : '') + (f.payoff ? (f.plant ? WF.t('，回收：') : WF.t('（回收：')) + f.payoff : '') + (f.plant || f.payoff ? '）' : '') + (f.status === '已回收' ? ' ✅' : '') + (f.note ? '　' + f.note : ''));
       });
     }
     return L.join('\n');
@@ -830,61 +855,61 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
     const entries = (await WF.db.peekRaw('entries')).filter(function (e) { return e.worldId === wid(); });
     const chars = entries.filter(function (e) { return e.type === '角色'; });
     if (chars.length) {
-      L.push('\n## 🧑 人物表\n');
+      L.push('\n## ' + WF.t('🧑 人物表') + '\n');
       chars.forEach(function (e) {
         const fkeys = Object.keys(e.fields || {}).filter(function (k) { return String(e.fields[k] || '').trim(); });
-        L.push('- **' + (e.name || '未命名') + '**' + (fkeys.length ? '（' + fkeys.slice(0, 4).map(function (k) { return k + '：' + e.fields[k]; }).join('；') + '）' : '') + (Array.isArray(e.aliases) && e.aliases.length ? '　别名：' + e.aliases.join('/') : ''));
+        L.push('- **' + (e.name || WF.t('未命名')) + '**' + (fkeys.length ? WF.t('（{0}）', fkeys.slice(0, 4).map(function (k) { return WF.t('{0}：{1}', WF.fieldLabel(e.type, k), e.fields[k]); }).join(WF.t('；'))) : '') + (Array.isArray(e.aliases) && e.aliases.length ? '　' + WF.t('别名：') + e.aliases.join('/') : ''));
       });
     }
     entries.filter(function (e) { return Array.isArray(e.lexicon) && e.lexicon.length; }).forEach(function (e) {
-      L.push('\n## 📖 词表：' + e.name + '\n');
+      L.push('\n' + WF.t('## 📖 词表：{0}', e.name) + '\n');
       e.lexicon.forEach(function (l2) {
         L.push('- **' + l2.word + '** — ' + (l2.meaning || '') + (l2.note ? '（' + l2.note + '）' : ''));
       });
     });
     entries.filter(function (e) { return Array.isArray(e.growthLog) && e.growthLog.length; }).forEach(function (e) {
-      L.push('\n## 🌱 成长日志：' + e.name + '\n');
+      L.push('\n' + WF.t('## 🌱 成长日志：{0}', e.name) + '\n');
       e.growthLog.slice().sort(function (a, b) { return WF.wiki.compareEventDates(a.date, b.date); }).forEach(function (g) {
-        L.push('- **' + (g.date || '未记日期') + '** — ' + String(g.text || '').replace(/\s+/g, ' '));
+        L.push('- **' + (g.date || WF.t('未记日期')) + '** — ' + String(g.text || '').replace(/\s+/g, ' '));
       });
     });
     const events = entries.filter(function (e) { return e.type === '事件'; }).map(function (e) {
       const d = WF.wiki.eventDateOf(e);
-      return { text: d.text || '未定日期', key: d.parsed ? d.parsed.key : '~', name: e.name, body: WF.mdPlain(e.body).slice(0, 80) };
+      return { text: d.text || WF.t('未定日期'), key: d.parsed ? d.parsed.key : '~', name: e.name, body: WF.mdPlain(e.body).slice(0, 80) };
     }).sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
     if (events.length) {
-      L.push('\n## ⏳ 时间线（按纪年排序）\n');
+      L.push('\n## ' + WF.t('⏳ 时间线（按纪年排序）') + '\n');
       events.forEach(function (ev) {
         L.push('- **' + ev.text + '** ' + ev.name + (ev.body ? ' — ' + ev.body : ''));
       });
     }
-    L.push('\n---\n\n*合册导出于 ' + WF.fmtDate(Date.now()) + ' · 世界锻造 WorldForge*');
+    L.push('\n---\n\n*' + WF.t('合册导出于 {0} · 世界锻造 WorldForge', WF.fmtDate(Date.now())) + '*');
     return L.join('\n');
   }
   async function buildWordHtml() {
     const esc = WF.esc;
-    let h = '<html><head><meta charset="utf-8"><title>故事大纲</title></head><body style="font-family:\'Microsoft YaHei\',SimSun;line-height:1.8">';
-    h += '<h1 style="text-align:center">故事大纲</h1>';
+    let h = '<html><head><meta charset="utf-8"><title>' + esc(WF.t('故事大纲')) + '</title></head><body style="font-family:\'Microsoft YaHei\',SimSun;line-height:1.8">';
+    h += '<h1 style="text-align:center">' + esc(WF.t('故事大纲')) + '</h1>';
     if (data.synopsis) h += '<p style="text-indent:2em">' + esc(data.synopsis).replace(/\n/g, '<br>') + '</p>';
     data.volumes.forEach(function (vol, vi) {
-      h += '<h2>卷 ' + (vi + 1) + '：' + esc(vol.title || '（未命名卷）') + '</h2>';
+      h += '<h2>' + esc(WF.t('卷 {0}：{1}', vi + 1, vol.title || WF.t('（未命名卷）'))) + '</h2>';
       if (vol.summary) h += '<p style="color:#555">' + esc(vol.summary).replace(/\n/g, '<br>') + '</p>';
       (vol.chapters || []).forEach(function (c, ci) {
-        h += '<h3>' + (vi + 1) + '.' + (ci + 1) + ' ' + esc(c.title || '（未命名章）') + '　<span style="font-size:12px;color:#888">[' + esc(c.status || '计划中') + ']' + (c.target ? ' 目标 ' + c.target + ' 字' : '') + '</span></h3>';
-        if (c.outline) h += '<p><b>细纲：</b>' + esc(c.outline).replace(/\n/g, '<br>') + '</p>';
+        h += '<h3>' + (vi + 1) + '.' + (ci + 1) + ' ' + esc(c.title || WF.t('（未命名章）')) + '　<span style="font-size:12px;color:#888">[' + esc(WF.t(c.status || '计划中')) + ']' + (c.target ? ' ' + esc(WF.t('目标 {0} 字', c.target)) : '') + '</span></h3>';
+        if (c.outline) h += '<p><b>' + esc(WF.t('细纲：')) + '</b>' + esc(c.outline).replace(/\n/g, '<br>') + '</p>';
         if (c.content) h += '<p>' + esc(c.content).replace(/\n/g, '<br>') + '</p>';
       });
     });
     const fs = await loadForeshadowForExport();
     if (fs.length) {
-      h += '<h2>伏笔清单</h2><table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-size:14px">';
-      h += '<tr><th>伏笔</th><th>埋设</th><th>回收</th><th>状态</th></tr>';
+      h += '<h2>' + esc(WF.t('伏笔清单')) + '</h2><table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-size:14px">';
+      h += '<tr><th>' + esc(WF.t('伏笔')) + '</th><th>' + esc(WF.t('埋设')) + '</th><th>' + esc(WF.t('回收')) + '</th><th>' + esc(WF.t('状态')) + '</th></tr>';
       fs.forEach(function (f) {
-        h += '<tr><td>' + esc(f.title) + '</td><td>' + esc(f.plant || '—') + '</td><td>' + esc(f.payoff || '—') + '</td><td>' + esc(f.status || '未回收') + '</td></tr>';
+        h += '<tr><td>' + esc(f.title) + '</td><td>' + esc(f.plant || '—') + '</td><td>' + esc(f.payoff || '—') + '</td><td>' + esc(f.status ? WF.t(f.status) : WF.t('未回收')) + '</td></tr>';
       });
       h += '</table>';
     }
-    h += '<p style="color:#aaa;font-size:12px;margin-top:30px">导出于 ' + WF.fmtDate(Date.now()) + ' · 世界锻造 WorldForge</p></body></html>';
+    h += '<p style="color:#aaa;font-size:12px;margin-top:30px">' + esc(WF.t('导出于 {0} · 世界锻造 WorldForge', WF.fmtDate(Date.now()))) + '</p></body></html>';
     return h;
   }
   WF.action('ol-export', async function () {
@@ -899,17 +924,17 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
       ]);
     if (!res) return;
     const w = await WF.db.get('worlds', WF.app.worldId);
-    const base = (w ? w.name : '故事') + '-故事大纲';
+    const base = WF.t('{0}-故事大纲', w ? w.name : WF.t('故事'));
     if (res === 'md') {
       WF.download(base + '.md', await buildMd(), 'text/markdown;charset=utf-8');
     } else if (res === 'book') {
-      WF.download((w ? w.name : '世界') + '-全书合册.md', await buildBookMd(), 'text/markdown;charset=utf-8');
-      WF.toast('📚 全书合册已导出（含人物表/词表/成长日志/时间线）', 'ok');
+      WF.download(WF.t('{0}-全书合册.md', w ? w.name : WF.t('世界')), await buildBookMd(), 'text/markdown;charset=utf-8');
+      WF.toast(WF.t('📚 全书合册已导出（含人物表/词表/成长日志/时间线）'), 'ok');
       return;
     } else {
       WF.download(base + '.doc', await buildWordHtml(), 'application/msword');
     }
-    WF.toast('大纲已导出', 'ok');
+    WF.toast(WF.t('大纲已导出'), 'ok');
   });
 
   WF.action('ol-tab', function (el) {
@@ -1021,18 +1046,18 @@ const openPreview = {};    /* 章节正文渲染预览状态（会话内） */
     if (!data) return '';
     const L = [];
     if (data.synopsis && data.synopsis.trim()) {
-      L.push('## 📜 故事梗概\n');
+      L.push('## 📜 ' + WF.t('故事梗概') + '\n');
       L.push(data.synopsis.trim() + '\n');
     }
     data.volumes.forEach(function (vol, vi) {
-      L.push('## 📚 卷 ' + (vi + 1) + (vol.title ? ' · ' + vol.title : '') + '\n');
+      L.push('## 📚 ' + WF.t('卷 {0}', vi + 1) + (vol.title ? ' · ' + vol.title : '') + '\n');
       if (vol.summary && vol.summary.trim()) L.push(vol.summary.trim() + '\n');
       (vol.chapters || []).forEach(function (ch, ci) {
-        L.push('### 第 ' + (ci + 1) + ' 章 ' + (ch.title || '') + '（' + (ch.status || '计划中') + '）\n');
+        L.push('### ' + WF.t('第 {0} 章', ci + 1) + ' ' + (ch.title || '') + WF.t('（{0}）', WF.t(ch.status || '计划中')) + '\n');
         if (ch.aspects) {
           const al = ASPECTS.map(function (a) {
             const v = String(ch.aspects[a.key] || '').trim();
-            return v ? '- **' + a.label + '**：' + v : null;
+            return v ? '- **' + WF.t(a.label) + '**' + WF.t('：') + v : null;
           }).filter(function (x) { return x; });
           if (al.length) L.push(al.join('\n') + '\n');
         }

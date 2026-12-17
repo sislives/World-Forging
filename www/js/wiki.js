@@ -25,6 +25,7 @@ WF.wiki = (function () {
   const batchSel = new Set();        /* 已勾选的条目 id */
   const groupCollapsed = new Set();  /* 分组折叠状态（分组名） */
   let draftCover; /* undefined=未改动；null=已移除；字符串=新封面 */
+  let shellRenderSeq = 0, listRenderSeq = 0;
 
   function wid() { return WF.app.worldId; }
   /* raw=true 时返回缓存原始数组（零拷贝）——仅供只读渲染路径使用，严禁修改返回的条目。
@@ -66,11 +67,55 @@ WF.wiki = (function () {
      727年春 / 3月5日 / 03-05 / 727-03-05 等。
      返回 { era, year, month, day, key }，key 为可排序字符串；无法解析返回 null。 */
   const SEASON_MONTH = { '春': 3, '夏': 6, '秋': 9, '冬': 12 };
+  /* 英文写法：Year 727 of the Empire / Third Age 1024 / 1024 BCE / 3 May 1024 / spring 727 */
+  const EN_MONTH = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  /* 不含 fall：「the Fall」这类名字里也会出现 */
+  const EN_SEASON = { spring: 3, summer: 6, autumn: 9, winter: 12 };
+  const EN_MON = '((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)';
+  function parseSingleDateEn(raw) {
+    const s = String(raw).toLowerCase().replace(/\s+/g, ' ').trim();
+    let year = null, month = null, day = null;
+    let dayText = null;
+    let m = s.match(/(\d{1,5})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})/);
+    if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) { year = Number(m[1]); month = Number(m[2]); day = Number(m[3]); }
+    if (month == null && (m = s.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + EN_MON + '\\.?(?:\\s*,?\\s*(\\d{1,5}))?')))) { day = Number(m[1]); month = EN_MONTH[m[2].slice(0, 3)]; if (m[3]) year = Number(m[3]); }
+    if (month == null && (m = s.match(new RegExp('\\b' + EN_MON + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:\\s*,?\\s*(\\d{1,5}))?')))) { month = EN_MONTH[m[1].slice(0, 3)]; day = Number(m[2]); dayText = m[2]; if (m[3]) year = Number(m[3]); }
+    if (month == null && (m = s.match(new RegExp('\\b' + EN_MON + '\\.?,?\\s+(\\d{1,5})\\b')))) { month = EN_MONTH[m[1].slice(0, 3)]; year = Number(m[2]); }
+    if (month == null) {
+      for (const k in EN_SEASON) {
+        if (new RegExp('\\b' + k + '\\b').test(s)) { month = EN_SEASON[k]; break; }
+      }
+    }
+    if (year == null && (m = s.match(/(\d{1,5})\s*(?:bce?\b|years?\s+before\b)/))) year = -Number(m[1]);
+    if (year == null && (m = s.match(/\byears?\s+(\d{1,5})/))) year = Number(m[1]);
+    if (year == null && (m = s.match(/\b(\d{1,5})\s*(?:ad|ce)\b/))) year = Number(m[1]);
+    if (year == null) {
+      /* 「May 3」里的 3 是日不是年 */
+      const nums = (s.match(/\d{1,5}/g) || []).filter(function (n) { return n !== dayText; });
+      if (nums.length === 1) year = Number(nums[0]);
+    }
+    if (!(month >= 1 && month <= 12)) month = null;
+    if (day != null && (day < 1 || day > 31)) day = null;
+    if (year == null && month == null) return null;
+    /* 纪年：去掉日期数字、月份与季节后剩下的文字 */
+    const era = s
+      .replace(/\d{1,5}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}/, ' ')
+      .replace(new RegExp('\\b' + EN_MON + '\\.?', 'g'), ' ')
+      .replace(/\b\d{1,5}(?:st|nd|rd|th)?\b/g, ' ')
+      .replace(/\b(?:bce?|ce|ad|years?|before|of|spring|summer|autumn|winter)\b/g, ' ')
+      .replace(/^\W+|\W+$/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/^(?:of|in)\s+(?:the\s+)?/, '')
+      .replace(/^year\s+(?:of\s+(?:the\s+)?)?|^year\s+|\s+year$/, '')
+      .trim()
+      .slice(0, 24);
+    return { era: /[a-z]/.test(era) ? era : '', year: year, month: month, day: day };
+  }
   /* 单点日期解析（时间跨度由 parseEventDate 包装处理） */
   function parseSingleDate(raw) {
     /* 纪年前缀：…历 / …纪元（帝国历/魔法历/第三纪元…），无纪年排在有纪年之前 */
     const eraM = raw.match(/[\u4e00-\u9fa5A-Za-z]{1,6}(?:历|纪元)/);
-    const era = eraM ? eraM[0] : '';
+    let era = eraM ? eraM[0] : '';
     /* 年份：「前/公元前/西元前 N 年」取负年 */
     let year = null;
     let m = raw.match(/(?:前|公元\s*前|西元\s*前)[^\d-]{0,4}(\d{1,5})\s*年/);
@@ -101,7 +146,12 @@ WF.wiki = (function () {
     }
     if (month != null && (month < 1 || month > 12)) month = null;
     if (day != null && (day < 1 || day > 31)) day = null;
-    if (year == null && month == null) return null;
+    /* 中文写法没有读出年份和月份时，再试英文写法 */
+    if (year == null && month == null) {
+      const en = parseSingleDateEn(raw);
+      if (!en) return null;
+      era = en.era; year = en.year; month = en.month; day = en.day;
+    }
     const pad = function (n, w) { let s = String(Math.abs(Number(n) || 0)); while (s.length < w) s = '0' + s; return s; };
     const yr = year == null ? 0 : year;
     /* 负年（前N年）编码为 0+差值、正年为 1+补零，保证“前5年 < 前3年 < 1年 < 727年”时序正确 */
@@ -120,6 +170,14 @@ WF.wiki = (function () {
     else {
       const rm2 = raw.match(/^(.{1,40}?)\s*年\s*[~～—–－-]\s*(\d{1,5})\s*年\s*$/);
       if (rm2 && /[年月日\d]/.test(rm2[1])) { startRaw = rm2[1] + '年'; endRaw = rm2[2] + '年'; }
+    }
+    if (!endRaw) {
+      /* 英文区间：Year 727 to 735 / 727–735 / Year 727-735；完整的年-月-日不拆 */
+      const iso = /^\d{1,5}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}$/.test(raw);
+      const re3 = raw.match(/^(.{1,40}?)\s*(?:to|until|through|–|—|~)\s*(.{1,40})$/i);
+      const re4 = iso ? null : raw.match(/^([A-Za-z][^0-9]{0,40}\d{1,5})\s*-\s*(\d{1,5})$/);
+      const rm3 = re3 || re4;
+      if (rm3 && /\d/.test(rm3[1]) && /\d/.test(rm3[2])) { startRaw = rm3[1]; endRaw = rm3[2]; }
     }
     const start = parseSingleDate(startRaw);
     if (!start) {
@@ -150,11 +208,24 @@ WF.wiki = (function () {
       /\d{3,5}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}/,
       /\d{1,2}\s*月\s*\d{1,2}\s*[日号]/
     ];
+    const patsEn = [
+      /\byears?\s+\d{1,5}(?:\s+of\s+(?:the\s+)?[A-Za-z][A-Za-z' ]{1,24}?)?(?=[.,;:!?)\]]|$)/i,
+      /\b\d{1,5}\s*(?:BCE?\b|years\s+before\b)/i,
+      /\b[A-Za-z][A-Za-z' ]{0,24}?(?:Age|Era|Reckoning|Calendar)\s+\d{1,5}\b/,
+      new RegExp('\\b' + EN_MON + '\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{1,5}\\b'),
+      new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+' + EN_MON + '\\.?,?\\s+\\d{1,5}\\b'),
+      /\b\d{3,5}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}\b/
+    ];
     for (const src of srcs) {
       if (!src) continue;
       for (const p of pats) {
         const m = src.match(p);
         if (m) return m[0].replace(/\s+/g, '');
+      }
+      /* 英文正文里的日期写法（保留原有的空格） */
+      for (const p of patsEn) {
+        const m = src.match(p);
+        if (m) return m[0].trim();
       }
     }
     return '';
@@ -177,7 +248,7 @@ WF.wiki = (function () {
     if (pa && pb) return pa.key < pb.key ? -1 : pa.key > pb.key ? 1 : 0;
     if (pa) return -1;
     if (pb) return 1;
-    return String(a).localeCompare(String(b), 'zh', { numeric: true });
+    return String(a).localeCompare(String(b), WF.locale(), { numeric: true });
   }
   function eventIndex(entries) {
     return new Map(entries.filter(function (e) { return e.type === '事件'; }).map(function (e) { return [e.id, e]; }));
@@ -220,14 +291,13 @@ WF.wiki = (function () {
         .replace(/[\\`*_\[\]~]/g, '\\$&');
     };
     const latest = latestCurrencyValue(e, history);
-    const lines = [plain ? '价值沿革' : '**价值沿革**'];
-    if (latest) lines.push('', (plain ? '当前价值（按事件日期）：' : '**当前价值（按事件日期）**：') + text(latest));
+    const lines = [plain ? WF.t('价值沿革') : '**' + WF.t('价值沿革') + '**'];
+    if (latest) lines.push('', WF.t(plain ? '当前价值（按事件日期）：' : '**当前价值（按事件日期）**：') + text(latest));
     lines.push('');
     history.forEach(function (row) {
       const record = row.record;
-      lines.push('- ' + text(row.date || '未定日期') + ' · ' + text(row.event ? row.event.name : '关联事件不可用') +
-        ' · 变更后价值：' + text(record.value) + (record.exchange ? ' · 兑换对象/比价：' + text(record.exchange) : '') +
-        (record.note ? ' · 说明：' + text(record.note) : ''));
+      lines.push(WF.t('- {0} · {1} · 变更后价值：{2}{3}{4}', text(row.date || WF.t('未定日期')), text(row.event ? row.event.name : WF.t('关联事件不可用')),
+        text(record.value), record.exchange ? ' ' + WF.t('· 兑换对象/比价：{0}', text(record.exchange)) : '', record.note ? ' ' + WF.t('· 说明：{0}', text(record.note)) : ''));
     });
     return lines.join('\n');
   }
@@ -240,11 +310,11 @@ WF.wiki = (function () {
   function renderLexRows(lexicon, q) {
     const qq = String(q || '').trim().toLowerCase();
     const rows = qq ? lexicon.filter(function (l) { return (l.word + ' ' + (l.meaning || '') + ' ' + (l.note || '')).toLowerCase().indexOf(qq) !== -1; }) : lexicon;
-    if (!rows.length) return '<p class="e-sub" style="margin:0">' + (qq ? '没有匹配「' + WF.esc(qq) + '」的词条' : '还没有词条——点下方「添加词条」开始攒词汇。') + '</p>';
+    if (!rows.length) return '<p class="e-sub" style="margin:0">' + (qq ? '没有匹配「<span data-wf-skip>' + WF.esc(qq) + '</span>」的词条' : '还没有词条——点下方「添加词条」开始攒词汇。') + '</p>';
     return rows.map(function (l) {
-      return '<div class="lex-row"><b class="lex-word">' + WF.esc(l.word) + '</b>' +
-        '<span class="lex-meaning">' + WF.esc(l.meaning || '') + '</span>' +
-        (l.note ? '<span class="lex-note">' + WF.esc(l.note) + '</span>' : '') +
+      return '<div class="lex-row"><b class="lex-word" data-wf-skip>' + WF.esc(l.word) + '</b>' +
+        '<span class="lex-meaning" data-wf-skip>' + WF.esc(l.meaning || '') + '</span>' +
+        (l.note ? '<span class="lex-note" data-wf-skip>' + WF.esc(l.note) + '</span>' : '') +
         '<span class="secret-ops"><span class="del" data-action="wiki-lex-edit" data-lid="' + WF.esc(l.id) + '" title="编辑">✏️</span>' +
         '<span class="del" data-action="wiki-lex-del" data-lid="' + WF.esc(l.id) + '" title="删除">✕</span></span></div>';
     }).join('');
@@ -270,7 +340,7 @@ WF.wiki = (function () {
       svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + p[0].toFixed(1) + '" y2="' + p[1].toFixed(1) + '" stroke="rgba(124,108,255,.2)"/>';
       const lp = pt(i, 1.24);
       const anchor = Math.abs(lp[0] - cx) < 12 ? 'middle' : (lp[0] > cx ? 'start' : 'end');
-      svg += '<text x="' + lp[0].toFixed(1) + '" y="' + (lp[1] + 4).toFixed(1) + '" text-anchor="' + anchor + '" font-size="11" fill="currentColor" opacity=".75">' + WF.esc(s.name) + ' ' + Math.round(Number(s.value) || 0) + '</text>';
+      svg += '<text data-wf-skip x="' + lp[0].toFixed(1) + '" y="' + (lp[1] + 4).toFixed(1) + '" text-anchor="' + anchor + '" font-size="11" fill="currentColor" opacity=".75">' + WF.esc(s.name) + ' ' + Math.round(Number(s.value) || 0) + '</text>';
     });
     const val = function (s) { return Math.max(0, Math.min(100, Number(s.value) || 0)) / 100; };
     const dataPts = stats.map(function (s, i) { return pt(i, val(s)).map(function (x) { return x.toFixed(1); }).join(','); }).join(' ');
@@ -281,23 +351,28 @@ WF.wiki = (function () {
 
   /* ---------- 视图外壳 ---------- */
   async function render() {
+    const seq = ++shellRenderSeq, worldId = wid();
     const v = document.getElementById('view-wiki');
     if (!wid()) { v.innerHTML = WF.app.noWorldHtml(); return; }
     /* O-125 外壳缓存：同世界重复进入只刷列表/详情，不重建外壳 DOM */
     if (v.dataset.shellFor === wid() && v.querySelector('#wiki-list') && !filter.shellDirty) {
       const pool0 = await loadEntriesOnce();
-      requestAnimationFrame(function () { renderTagChips(pool0); });
+      if (seq !== shellRenderSeq || worldId !== wid()) return;
+      requestAnimationFrame(function () { if (seq === shellRenderSeq && worldId === wid()) renderTagChips(pool0); });
       await Promise.all([renderList(pool0), renderDetail(pool0)]);
       return;
     }
     v.dataset.shellFor = wid(); filter.shellDirty = false;
     /* 排序/视图偏好持久化（对标 Notion 视图记忆） */
     try {
-      const _s = await WF.db.metaGet('wikiSort_' + wid());
+      const _s = await WF.db.metaGet('wikiSort_' + worldId);
+      if (seq !== shellRenderSeq || worldId !== wid()) return;
       if (_s && ['date', 'name', 'type', 'group'].indexOf(_s) !== -1) filter.sort = _s;
-      const _v = await WF.db.metaGet('wikiView_' + wid());
+      const _v = await WF.db.metaGet('wikiView_' + worldId);
+      if (seq !== shellRenderSeq || worldId !== wid()) return;
       if (_v && ['cozy', 'compact', 'gallery'].indexOf(_v) !== -1) filter.view = _v;
     } catch (eM) { /* 忽略 */ }
+    if (seq !== shellRenderSeq || worldId !== wid()) return;
     v.innerHTML =
       '<div class="view-head"><div><h1><span class="he-e">📖 </span>条目图鉴</h1>' +
       '<div class="sub">条目数量不限 · 支持 [[双链]] 与 Markdown</div></div>' +
@@ -318,7 +393,7 @@ WF.wiki = (function () {
       }).join('') +
       '<span class="view-tg">' +
       [['cozy', '📋', '舒适视图'], ['compact', '☰', '紧凑单行'], ['gallery', '▦', '画廊卡片']].map(function (v2) {
-        return '<button class="chip' + (filter.view === v2[0] ? ' on' : '') + '" data-action="wiki-view" data-view="' + v2[0] + '" title="' + v2[2] + '">' + v2[1] + '</button>';
+        return '<button class="chip' + (filter.view === v2[0] ? ' on' : '') + '" data-action="wiki-view" data-mode="' + v2[0] + '" title="' + v2[2] + '">' + v2[1] + '</button>';
       }).join('') + '</span>' +
       '<span style="flex:1"></span>' +
       '<button class="chip" data-action="wiki-stats" title="条目统计">📊</button>' +
@@ -334,7 +409,8 @@ WF.wiki = (function () {
     /* O-82 标签面板与列表/详情并行渲染 */
     /* O-118 标签面板与列表/详情共享同一次读取 */
     const pool117 = await loadEntriesOnce();
-    requestAnimationFrame(function () { renderTagChips(pool117); });
+    if (seq !== shellRenderSeq || worldId !== wid()) return;
+    requestAnimationFrame(function () { if (seq === shellRenderSeq && worldId === wid()) renderTagChips(pool117); });
     await Promise.all([renderList(pool117), renderDetail(pool117)]);
   }
 
@@ -351,18 +427,20 @@ WF.wiki = (function () {
   async function renderTagChips(pool) {
     const box = document.getElementById('wiki-tags');
     if (!box) return;
+    const worldId = wid();
     const entries = pool || (await loadEntriesOnce());
+    if (worldId !== wid() || box !== document.getElementById('wiki-tags')) return;
     const counts = Object.create(null);
     entries.forEach(function (e) {
       (e.tags || []).forEach(function (tg) { tg = String(tg).trim(); if (tg) counts[tg] = (counts[tg] || 0) + 1; });
     });
-    const tags = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b, 'zh'); });
+    const tags = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b, WF.locale()); });
     if (!tags.length) { box.innerHTML = ''; box.style.display = 'none'; return; }
     box.style.display = '';
     box.innerHTML = '<span class="e-sub" style="margin-right:2px">🏷️</span>' + tags.map(function (tg) {
       const on = filter.tag === tg;
-      return '<button class="chip' + (on ? ' on' : '') + '" data-action="wiki-tag" data-tag="' + WF.esc(tg) + '" title="筛选标签：' + WF.esc(tg) + '（' + counts[tg] + ' 条）">' +
-        WF.esc(tg) + ' <span class="e-sub">' + counts[tg] + '</span></button>';
+      return '<button class="chip' + (on ? ' on' : '') + '" data-action="wiki-tag" data-tag="' + WF.esc(tg) + '" title="' + WF.esc(WF.t('筛选标签：{0}（{1} 条）', tg, counts[tg])) + '">' +
+        '<span data-wf-skip>' + WF.esc(tg) + '</span> <span class="e-sub">' + counts[tg] + '</span></button>';
     }).join('');
   }
 
@@ -373,12 +451,12 @@ WF.wiki = (function () {
     entries.forEach(function (e) { types.add(e.type || '其他'); });
     if (!types.has(filter.type)) filter.type = '';
     const chips = [{ v: '', label: '全部' }].concat(Array.from(types, function (type) {
-      return { v: type, label: typeIcon(type) + ' ' + type };
+      return { v: type, label: WF.esc(typeIcon(type)) + ' ' + WF.typeLabelHtml(type) };
     }));
     box.innerHTML = chips.map(function (c) {
       const active = filter.type === c.v;
       const style = active && c.v ? ' style="background:' + typeColor(c.v) + '"' : '';
-      return '<button class="chip' + (active ? ' active' : '') + '"' + style + ' data-action="wiki-filter" data-type="' + WF.esc(c.v) + '">' + WF.esc(c.label) + '</button>';
+      return '<button class="chip' + (active ? ' active' : '') + '"' + style + ' data-action="wiki-filter" data-type="' + WF.esc(c.v) + '">' + c.label + '</button>';
     }).join('');
   }
 
@@ -397,12 +475,14 @@ WF.wiki = (function () {
   }
 
   async function renderList(pool) {
+    const seq = ++listRenderSeq, worldId = wid();
     const box = document.getElementById('wiki-list');
     const cnt = document.getElementById('wiki-count');
     if (!box) return;
     const prevScroll = box.scrollTop;
     const q = (filter.q || '').trim().toLowerCase();
     const entries = pool || (await loadEntries(true));
+    if (seq !== listRenderSeq || worldId !== wid() || box !== document.getElementById('wiki-list')) return;
     renderChips(entries);
     if (q.length >= 2) {
       try {
@@ -417,20 +497,20 @@ WF.wiki = (function () {
         if (!nameLC) nameLC = new Map();
         if (!nameLC.has(a.id)) nameLC.set(a.id, (a.name || '').toLowerCase());
         if (!nameLC.has(b.id)) nameLC.set(b.id, (b.name || '').toLowerCase());
-        return nameLC.get(a.id).localeCompare(nameLC.get(b.id), 'zh');
+        return nameLC.get(a.id).localeCompare(nameLC.get(b.id), WF.locale());
       }
       if (filter.sort === 'type') {
         /* O-129 类型键缓存 */
         if (!nameLC) nameLC = new Map();
         if (!nameLC.has('t' + a.id)) nameLC.set('t' + a.id, a.type || '');
         if (!nameLC.has('t' + b.id)) nameLC.set('t' + b.id, b.type || '');
-        return nameLC.get('t' + a.id).localeCompare(nameLC.get('t' + b.id), 'zh') || (b.updatedAt - a.updatedAt);
+        return nameLC.get('t' + a.id).localeCompare(nameLC.get('t' + b.id), WF.locale()) || (b.updatedAt - a.updatedAt);
       }
       if (filter.sort === 'group') {
         const ga = String(a.group || '').trim(), gb = String(b.group || '').trim();
         if (!ga && gb) return 1;          /* 未分组排最后 */
         if (ga && !gb) return -1;
-        if (ga !== gb) return ga.localeCompare(gb, 'zh');
+        if (ga !== gb) return ga.localeCompare(gb, WF.locale());
         return (b.favorite - a.favorite) || (b.updatedAt - a.updatedAt);
       }
       return (b.favorite - a.favorite) || (b.updatedAt - a.updatedAt);
@@ -482,16 +562,16 @@ WF.wiki = (function () {
       const thumb = e.coverThumb || e.cover;
       const snip = snippetOf(e).replace(/^#{1,6}\s+/, '').replace(/\[\[|\]\]/g, '');
       const refN = refCounts ? (refCounts.get(e.name) || 0) : 0;
-      return '<div class="entry-item' + (e.id === sel && !batchMode ? ' active' : '') + (batchMode && checked ? ' batch-on' : '') + '" data-action="wiki-select" data-id="' + e.id + '" data-ic="' + WF.esc(String(e.name || '').trim().charAt(0).toUpperCase()) + '" title="' + WF.esc(e.type + ' · 更新于 ' + WF.fmtDate(e.updatedAt) + (refN ? ' · 被引用 ' + refN + ' 次' : '')) + '">' +
+      return '<div class="entry-item' + (e.id === sel && !batchMode ? ' active' : '') + (batchMode && checked ? ' batch-on' : '') + '" data-action="wiki-select" data-id="' + e.id + '" data-ic="' + WF.esc(String(e.name || '').trim().charAt(0).toUpperCase()) + '" title="' + WF.esc(WF.t('{0} · 更新于 {1}{2}', WF.typeLabel(e.type || '其他'), WF.fmtDate(e.updatedAt), refN ? ' ' + WF.t('· 被引用 {0} 次', refN) : '')) + '">' +
         (batchMode ? '<span class="batch-check">' + (checked ? '✓' : '') + '</span>' : '') +
         (thumb ? '<img class="ei-thumb" src="' + thumb + '" alt="" loading="lazy" decoding="async">' :
           '<span class="ei-thumb ei-thumb-icon" style="background:' + color + '26">' + WF.esc(typeIcon(e.type)) + '</span>') +
         '<div class="ei-main">' +
-        '<div class="ei-title">' + (e.favorite ? '<span class="ei-star">⭐</span>' : '') + hl(e.name) + '</div>' +
-        '<div class="ei-snip">' + (snip ? WF.esc(snip) : '<span class="ei-none">暂无正文</span>') + '</div></div>' +
+        '<div class="ei-title"><span data-wf-skip>' + (e.favorite ? '<span class="ei-star">⭐</span>' : '') + hl(e.name) + '</span></div>' +
+        '<div class="ei-snip" data-wf-skip>' + (snip ? WF.esc(snip) : '<span class="ei-none">' + WF.esc(WF.t('暂无正文')) + '</span>') + '</div></div>' +
         '<div class="ei-meta">' +
         (e.status ? '<span class="ei-status" style="color:' + (STATUS_COLOR[e.status] || '#8b90a5') + '">● ' + WF.esc(e.status) + '</span>' : '') +
-        '<span class="ei-pill" style="background:' + color + '1f;color:' + color + '">' + WF.esc(e.type || '其他') + '</span>' +
+        '<span class="ei-pill" style="background:' + color + '1f;color:' + color + '">' + WF.typeLabelHtml(e.type || '其他') + '</span>' +
         '<span class="ei-date">' + (refN > 0 ? '<span class="ei-ref" title="被 ' + refN + ' 条条目引用">🔗' + refN + '</span>' : '') + shortDate(e.updatedAt) + '</span></div>' +
         '</div>';
     };
@@ -506,7 +586,7 @@ WF.wiki = (function () {
       rowsHtml = Array.from(groups, function ([group, arr]) {
         const collapsed = groupCollapsed.has(group);
         return '<div class="group-head' + (collapsed ? ' closed' : '') + '" data-action="wiki-group-toggle" data-g="' + WF.esc(group) + '">' +
-          (collapsed ? '📂' : '📁') + ' ' + WF.esc(group || '未分组') +
+          (collapsed ? '📂' : '📁') + ' ' + (group ? '<span data-wf-skip>' + WF.esc(group) + '</span>' : WF.esc(WF.t('未分组'))) +
           '<span class="e-sub">' + arr.length + ' 条</span></div>' +
           (collapsed ? '' : arr.join(''));
       }).join('');
@@ -521,7 +601,7 @@ WF.wiki = (function () {
         if (ch && !seenC[ch]) { seenC[ch] = 1; chars.push(ch); }
       });
       if (chars.length > 1) alphaBar = '<div class="alpha-bar">' + chars.map(function (ch) {
-        return '<span class="ab-ch" data-action="wiki-jump-ic" data-ic="' + WF.esc(ch) + '">' + WF.esc(ch) + '</span>';
+        return '<span class="ab-ch" data-wf-skip data-action="wiki-jump-ic" data-ic="' + WF.esc(ch) + '">' + WF.esc(ch) + '</span>';
       }).join('') + '</div>';
     }
     box.innerHTML = alphaBar + batchBar + (list.length ? rowsHtml +
@@ -588,7 +668,7 @@ WF.wiki = (function () {
   async function batchApplyTags(add) {
     if (!batchSel.size) return;
     const res = await WF.openFormModal({
-      title: add ? '给 ' + batchSel.size + ' 个条目添加标签' : '从 ' + batchSel.size + ' 个条目移除标签',
+      title: WF.t(add ? '给 {0} 个条目添加标签' : '从 {0} 个条目移除标签', batchSel.size),
       fields: [{ name: 'tags', label: '标签（逗号分隔，可多个）', required: true }],
       submitText: add ? '＋ 添加' : '− 移除'
     });
@@ -611,7 +691,7 @@ WF.wiki = (function () {
       n++;
     }
     await WF.app.touchWorld();
-    WF.toast('已' + (add ? '为 ' : '从 ') + n + ' 个条目' + (add ? '添加' : '移除') + '标签', 'ok');
+    WF.toast(WF.t(add ? '已为 {0} 个条目添加标签' : '已从 {0} 个条目移除标签', n), 'ok');
     renderTagChips();
     renderList();
     renderDetail();
@@ -679,17 +759,17 @@ WF.wiki = (function () {
   WF.action('ol-export-md', async function () {
     const data = await WF.db.metaGet('storyOutline_' + WF.app.worldId);
     if (!data || !(data.volumes || []).length) { WF.toast('大纲为空', 'warn'); return; }
-    const L = ['# 故事大纲\n'];
+    const L = ['# ' + WF.t('故事大纲') + '\n'];
     if (data.synopsis) L.push('> ' + String(data.synopsis).replace(/\n/g, '\n> ') + '\n');
     (data.volumes || []).forEach(function (v2) {
-      L.push('\n## 📚 ' + (v2.title || '未命名卷') + '\n');
+      L.push('\n## 📚 ' + (v2.title || WF.t('未命名卷')) + '\n');
       if (v2.summary) L.push(v2.summary + '\n');
       (v2.chapters || []).forEach(function (ch) {
-        L.push('\n### ' + (ch.title || '未命名章') + '（' + (ch.status || '计划中') + '）\n');
+        L.push('\n### ' + (ch.title || WF.t('未命名章')) + WF.t('（{0}）', WF.t(ch.status || '计划中')) + '\n');
         if (ch.outline) L.push(ch.outline + '\n');
       });
     });
-    WF.download('故事大纲-' + WF.fmtDate(Date.now()) + '.md', L.join('\n'), 'text/markdown');
+    WF.download(WF.t('故事大纲-{0}.md', WF.fmtDate(Date.now())), L.join('\n'), 'text/markdown');
     WF.toast('大纲已导出', 'ok');
   });
 
@@ -698,10 +778,10 @@ WF.wiki = (function () {
     if (!sel) return;
     const e = await WF.db.get('entries', sel);
     if (!e) return;
-    const L = ['# ' + e.name + '\n', '> 类型：' + typeIcon(e.type) + ' ' + (e.type || '其他') + '\n'];
-    if ((e.tags || []).length) L.push('> 标签：' + e.tags.map(function (tg) { return '#' + tg; }).join(' ') + '\n');
+    const L = ['# ' + e.name + '\n', WF.t('> 类型：{0} {1}', typeIcon(e.type), WF.typeLabel(e.type || '其他')) + '\n'];
+    if ((e.tags || []).length) L.push(WF.t('> 标签：{0}', e.tags.map(function (tg) { return '#' + tg; }).join(' ')) + '\n');
     const fk = Object.keys(e.fields || {}).filter(function (k) { return String(e.fields[k]).trim(); });
-    fk.forEach(function (k) { L.push('- **' + k + '**：' + e.fields[k]); });
+    fk.forEach(function (k) { L.push(WF.t('- **{0}**：{1}', WF.fieldLabel(e.type, k), e.fields[k])); });
     const history = currencyHistoryMarkdown(e, eventIndex(await loadEntries(true)));
     if (history) L.push('\n' + history + '\n');
     if ((e.body || '').trim()) L.push('\n' + e.body.trim());
@@ -713,7 +793,7 @@ WF.wiki = (function () {
     const e = await WF.db.get('entries', sel);
     if (!e) return;
     const history = formatCurrencyHistory(e, eventIndex(await loadEntries(true)), true);
-    const txt = e.name + '（' + e.type + '）\n' + WF.mdPlain(e.body || '').slice(0, 200) +
+    const txt = e.name + WF.t('（{0}）', WF.typeLabel(e.type)) + '\n' + WF.mdPlain(e.body || '').slice(0, 200) +
       (history ? '\n\n' + history : '');
     try { await navigator.clipboard.writeText(txt); WF.toast('摘要已复制，可直接粘贴分享', 'ok'); }
     catch (eC) { WF.toast('复制失败', 'warn'); }
@@ -745,20 +825,20 @@ WF.wiki = (function () {
   /* O-150 批量导出所选条目（合并 Markdown） */
   WF.action('wiki-batch-export', async function () {
     if (!batchSel.size) return;
-    const L = ['# 导出所选条目\n', '> 导出于 ' + WF.fmtDate(Date.now()) + ' · 共 ' + batchSel.size + ' 条\n'];
+    const L = [WF.t('# 导出所选条目') + '\n', WF.t('> 导出于 {0} · 共 {1} 条', WF.fmtDate(Date.now()), batchSel.size) + '\n'];
     const events = eventIndex(await loadEntries(true));
     for (const id of batchSel) {
       const e2 = await WF.db.get('entries', id);
       if (!e2) continue;
       L.push('\n---\n\n## ' + typeIcon(e2.type) + ' ' + e2.name + '\n');
       const fk = Object.keys(e2.fields || {}).filter(function (k) { return String(e2.fields[k]).trim(); });
-      fk.forEach(function (k) { L.push('- **' + k + '**：' + e2.fields[k]); });
+      fk.forEach(function (k) { L.push(WF.t('- **{0}**：{1}', WF.fieldLabel(e2.type, k), e2.fields[k])); });
       const history = currencyHistoryMarkdown(e2, events);
       if (history) L.push('\n' + history + '\n');
       if ((e2.body || '').trim()) L.push('\n' + e2.body.trim() + '\n');
     }
-    WF.download('所选条目-' + WF.fmtDate(Date.now()) + '.md', L.join('\n'), 'text/markdown');
-    WF.toast('已导出 ' + batchSel.size + ' 条合并文档', 'ok');
+    WF.download(WF.t('所选条目-{0}.md', WF.fmtDate(Date.now())), L.join('\n'), 'text/markdown');
+    WF.toast(WF.t('已导出 {0} 条合并文档', batchSel.size), 'ok');
   });
 
   /* O-151 一键清理空条目 */
@@ -801,7 +881,7 @@ WF.wiki = (function () {
     const ok = await WF.confirm('把「' + src.name + '」的内容并入「' + dst.name + '」？\n正文将追加为独立章节，字段与标签并入目标。');
     if (!ok) return;
     const clone = JSON.parse(JSON.stringify(dst));
-    clone.body = (clone.body || '').replace(/\s+$/, '') + '\n\n## 来自「' + src.name + '」\n\n' + (src.body || '').trim();
+    clone.body = (clone.body || '').replace(/\s+$/, '') + WF.t('\n\n## 来自「{0}」\n\n', src.name) + (src.body || '').trim();
     Object.keys(src.fields || {}).forEach(function (k) {
       clone.fields = clone.fields || {};
       if (!(k in clone.fields) || !String(clone.fields[k]).trim()) clone.fields[k] = src.fields[k];
@@ -933,10 +1013,12 @@ WF.wiki = (function () {
 
   /* 视图切换（舒适/紧凑/画廊）+ 持久化 */
   WF.action('wiki-view', function (el) {
-    filter.view = el.dataset.view || 'cozy';
+    filter.view = el.dataset.mode || 'cozy';
     filter.shellDirty = true;
+    listLimit = 150;
+    savedScrollTop = 0;
     try { WF.metaSetSoon('wikiView_' + wid(), filter.view); } catch (eV) { /* 忽略 */ }
-    document.querySelectorAll('.view-tg .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.view === filter.view); });
+    document.querySelectorAll('.view-tg .chip').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === filter.view); });
     renderList();
   });
 
@@ -1004,19 +1086,19 @@ WF.wiki = (function () {
     const latest = latestCurrencyValue(e, history);
     const entryAttr = ' data-entry-id="' + WF.esc(e.id) + '"';
     return '<section class="ed-section"><h3>价值沿革</h3>' +
-      (latest ? '<p>当前价值（按事件日期）：<strong>' + WF.esc(latest) + '</strong></p>' : '') +
+      (latest ? '<p>当前价值（按事件日期）：<strong data-wf-skip>' + WF.esc(latest) + '</strong></p>' : '') +
       (history.length ? history.map(function (row) {
         const record = row.record;
         const recordAttr = entryAttr + ' data-record-id="' + WF.esc(record.id) + '"';
         return '<div class="rel-row" style="flex-wrap:wrap;overflow-wrap:anywhere">' +
-          '<span class="e-sub">' + WF.esc(row.date || '未定日期') + '</span>' +
-          (row.event ? '<button type="button" class="btn small" data-action="wiki-currency-open-event" data-id="' + WF.esc(row.event.id) + '">' + WF.esc(row.event.name) + '</button>' : '<span class="e-sub">关联事件不可用</span>') +
-          '<strong>变更后价值：' + WF.esc(record.value) + '</strong>' +
+          '<span class="e-sub"' + (row.date ? ' data-wf-skip' : '') + '>' + WF.esc(row.date || '未定日期') + '</span>' +
+          (row.event ? '<button type="button" class="btn small" data-action="wiki-currency-open-event" data-id="' + WF.esc(row.event.id) + '"><span data-wf-skip>' + WF.esc(row.event.name) + '</span></button>' : '<span class="e-sub">关联事件不可用</span>') +
+          '<strong>' + WF.esc(WF.t('变更后价值：')) + '<span data-wf-skip>' + WF.esc(record.value) + '</span></strong>' +
           '<span style="margin-left:auto;display:flex;gap:4px">' +
           '<button type="button" class="btn small" data-action="wiki-currency-edit"' + recordAttr + '>编辑</button>' +
           '<button type="button" class="btn small danger" data-action="wiki-currency-delete"' + recordAttr + '>删除</button></span>' +
-          (record.exchange ? '<div style="flex-basis:100%">兑换对象/比价：' + WF.esc(record.exchange) + '</div>' : '') +
-          (record.note ? '<div style="flex-basis:100%;white-space:pre-wrap">说明：' + WF.esc(record.note) + '</div>' : '') + '</div>';
+          (record.exchange ? '<div style="flex-basis:100%">' + WF.t('兑换对象/比价：{0}', '<span data-wf-skip>' + WF.esc(record.exchange) + '</span>') + '</div>' : '') +
+          (record.note ? '<div style="flex-basis:100%;white-space:pre-wrap">' + WF.t('说明：{0}', '<span data-wf-skip>' + WF.esc(record.note) + '</span>') + '</div>' : '') + '</div>';
       }).join('') : '<p class="e-sub">还没有价值变更记录。</p>') +
       '<button type="button" class="btn small" data-action="wiki-currency-add"' + entryAttr + '>＋ 记录价值变更</button></section>';
   }
@@ -1041,7 +1123,7 @@ WF.wiki = (function () {
     const record = edit ? currencyRecords(e).find(function (row) { return row.id === recordId; }) : null;
     if (edit && !record) return;
     const options = Array.from(eventIndex(await loadEntries(true)).values()).sort(function (a, b) {
-      return compareEventDates(eventDate(a), eventDate(b)) || String(a.name).localeCompare(String(b.name), 'zh');
+      return compareEventDates(eventDate(a), eventDate(b)) || String(a.name).localeCompare(String(b.name), WF.locale());
     }).map(function (event) {
       return { value: event.id, label: event.name + ' · ' + (eventDate(event) || '未定日期') };
     });
@@ -1139,10 +1221,10 @@ WF.wiki = (function () {
       return x.id !== e.id && !bkIds[x.id] && !relIds[x.id];
     }).map(function (x) {
       let score = 0; const why = [];
-      if (e.body && x.name && e.body.indexOf('[[' + x.name + ']]') !== -1) { score += 4; why.push('本条目引用'); }
+      if (e.body && x.name && e.body.indexOf('[[' + x.name + ']]') !== -1) { score += 4; why.push(WF.esc(WF.t('本条目引用'))); }
       const shared = (x.tags || []).filter(function (tg) { return myTags.indexOf(tg) !== -1; });
-      if (shared.length) { score += shared.length * 2; why.push('共享标签 ' + shared.slice(0, 2).join('/')); }
-      if (mapIdx.some(function (mm) { return onMapIds[mm.id] && mm.entryIds.indexOf(x.id) !== -1; })) { score += 1; why.push('同图共现'); }
+      if (shared.length) { score += shared.length * 2; why.push(WF.t('共享标签 {0}', '<span data-wf-skip>' + WF.esc(shared.slice(0, 2).join('/')) + '</span>')); }
+      if (mapIdx.some(function (mm) { return onMapIds[mm.id] && mm.entryIds.indexOf(x.id) !== -1; })) { score += 1; why.push(WF.esc(WF.t('同图共现'))); }
       return { x: x, score: score, why: why };
     }).filter(function (r) { return r.score > 0; })
       .sort(function (a, b) { return b.score - a.score || (b.x.updatedAt - a.x.updatedAt); })
@@ -1160,15 +1242,15 @@ WF.wiki = (function () {
           '<span class="del" data-action="wiki-gallery-del" data-gi="' + gi + '" title="删除此图">✕</span></span>';
       }).join('') + (gallery.length < 9 ? '<button class="ed-gadd" data-action="wiki-gallery-add" title="添加立绘 / 服设 / 场景图（最多 9 张）">＋</button>' : '') + '</div>' : '') +
       '<div class="ed-head">' +
-      '<div class="ed-titleline"><h1 class="ed-title">' + WF.esc(e.name) + '</h1>' +
-      '<span class="type-badge" style="background:' + color + '">' + WF.esc(typeIcon(e.type)) + ' ' + WF.esc(e.type || '其他') + '</span>' +
+      '<div class="ed-titleline"><h1 class="ed-title" data-wf-skip>' + WF.esc(e.name) + '</h1>' +
+      '<span class="type-badge" style="background:' + color + '">' + WF.esc(typeIcon(e.type)) + ' ' + WF.typeLabelHtml(e.type || '其他') + '</span>' +
       (e.status ? '<span class="type-badge ed-status" style="background:' + (STATUS_COLOR[e.status] || '#8b90a5') + '">' + WF.esc(e.status) + '</span>' : '') +
       '<button class="ed-star" data-action="wiki-fav" title="收藏">' + (e.favorite ? '⭐' : '☆') + '</button></div>' +
       (((e.tags || []).length || String(e.group || '').trim()) ? '<div class="ed-tags">' +
-        (String(e.group || '').trim() ? '<span class="tag ed-group-tag" data-action="wiki-tag" data-tag="' + WF.esc(e.group.trim()) + '" title="点击筛选">📁 ' + WF.esc(e.group.trim()) + '</span>' : '') +
-        (e.tags || []).map(function (tg) { return '<span class="tag" data-action="wiki-tag" data-tag="' + WF.esc(tg) + '" title="点击筛选该标签"># ' + WF.esc(tg) + '</span>'; }).join('') + '</div>' : '') +
+        (String(e.group || '').trim() ? '<span class="tag ed-group-tag" data-action="wiki-tag" data-tag="' + WF.esc(e.group.trim()) + '" title="点击筛选">📁 <span data-wf-skip>' + WF.esc(e.group.trim()) + '</span></span>' : '') +
+        (e.tags || []).map(function (tg) { return '<span class="tag" data-action="wiki-tag" data-tag="' + WF.esc(tg) + '" title="点击筛选该标签"><span data-wf-skip># ' + WF.esc(tg) + '</span></span>'; }).join('') + '</div>' : '') +
       ((e.aliases || []).length ? '<div class="e-sub ed-alias">🔗 别名：' + e.aliases.map(function (al) {
-        return '<span class="tag" data-action="wiki-tag" data-tag="' + WF.esc(al) + '" title="点击按此别名搜索">' + WF.esc(al) + '</span>';
+        return '<span class="tag" data-action="wiki-tag" data-tag="' + WF.esc(al) + '" title="点击按此别名搜索"><span data-wf-skip>' + WF.esc(al) + '</span></span>';
       }).join('') + '</div>' : '') +
       '</div>' +
       (e.goal ? '<div class="goal-wrap"><div class="goal-bar"><div style="width:' + Math.min(100, Math.round(((e.body || '').replace(/\s/g, '').length) / e.goal * 100)) + '%"></div></div><span class="e-sub">' + ((e.body || '').replace(/\s/g, '').length) + ' / ' + e.goal + ' 字</span></div>' : '') +
@@ -1204,7 +1286,7 @@ WF.wiki = (function () {
       '<button class="btn danger" data-action="wiki-delete">🗑️ 删除条目</button>' +
       '</div></div></div>' +
       (fields.length ? '<div class="ed-fields" data-action="wiki-edit" title="点击编辑字段">' + fields.map(function (k) {
-        return '<div class="ef-row"><span class="ef-k">' + WF.esc(k) + '</span><span class="ef-v">' + WF.esc(e.fields[k]) + '</span></div>';
+        return '<div class="ef-row"><span class="ef-k" data-wf-skip>' + WF.esc(WF.fieldLabel(e.type, k)) + '</span><span class="ef-v" data-wf-skip>' + WF.esc(e.fields[k]) + '</span></div>';
       }).join('') + '</div>' : '') +
       (stats.length >= 3 ? '<div class="ed-section"><h3>📊 能力雷达</h3>' +
         '<div class="radar-wrap" data-action="wiki-stats-edit" title="点击编辑维度与数值">' + buildRadarSvg(stats, color) + '</div></div>' : '') +
@@ -1215,7 +1297,7 @@ WF.wiki = (function () {
         '<div class="e-sub" style="margin:0 0 8px">阅读时默认模糊隐藏，点击单条揭示——演示与分享时防剧透。</div>' +
         secrets.map(function (s) {
           return '<div class="secret-item" data-action="wiki-secret-toggle" data-sid="' + WF.esc(s.id) + '" title="点击揭示 / 再点隐藏">' +
-            '<div class="secret-head"><span class="secret-badge">🤫</span><span class="secret-title">' + WF.esc(s.title || '未命名伏笔') + '</span>' +
+            '<div class="secret-head"><span class="secret-badge">🤫</span><span class="secret-title"' + (s.title ? ' data-wf-skip' : '') + '>' + WF.esc(s.title || '未命名伏笔') + '</span>' +
             '<span class="secret-ops"><span class="del" data-action="wiki-secret-edit" data-sid="' + WF.esc(s.id) + '" title="编辑">✏️</span>' +
             '<span class="del" data-action="wiki-secret-del" data-sid="' + WF.esc(s.id) + '" title="删除">✕</span></span></div>' +
             '<div class="secret-body blurred">' + WF.md(s.body || '') + '</div></div>';
@@ -1228,27 +1310,27 @@ WF.wiki = (function () {
       (growth.length ? '<div class="ed-section"><h3>🌱 成长日志（' + growth.length + '）</h3>' +
         growth.slice().sort(function (a, b) { return compareEventDates(a.date, b.date); }).map(function (g2) {
           return '<div class="growth-item" style="border-left:3px solid ' + color + '">' +
-            '<span class="growth-date">📅 ' + WF.esc(g2.date || '未记日期') + '</span>' +
+            '<span class="growth-date">📅 ' + (g2.date ? '<span data-wf-skip>' + WF.esc(g2.date) + '</span>' : WF.esc(WF.t('未记日期'))) + '</span>' +
             '<div class="growth-text">' + WF.md(g2.text || '') + '</div>' +
             '<span class="secret-ops"><span class="del" data-action="wiki-growth-edit" data-gid="' + WF.esc(g2.id) + '" title="编辑">✏️</span>' +
             '<span class="del" data-action="wiki-growth-del" data-gid="' + WF.esc(g2.id) + '" title="删除">✕</span></span></div>';
         }).join('') + '</div>' : '') +
       (backlinks.length ? '<div class="ed-section"><h3>🔗 被引用（' + backlinks.length + '）</h3>' +
         backlinks.map(function (bk) {
-          return '<div class="rel-row"><a data-action="wiki-rel-open" data-id="' + bk.id + '">' + typeIcon(bk.type) + ' ' + WF.esc(bk.name) + '</a></div>';
+          return '<div class="rel-row"><a data-action="wiki-rel-open" data-id="' + bk.id + '">' + typeIcon(bk.type) + ' <span data-wf-skip>' + WF.esc(bk.name) + '</span></a></div>';
         }).join('') + '</div>' : '') +
       (onMaps.length ? '<div class="ed-section"><h3>🗺️ 出现在地图</h3>' + onMaps.map(function (mm) {
-        return '<a class="ed-maplink" data-action="wiki-open-map" data-id="' + mm.id + '" data-fly-entry="' + e.id + '">' + WF.esc(mm.name) + '</a>';
+        return '<a class="ed-maplink" data-wf-skip data-action="wiki-open-map" data-id="' + mm.id + '" data-fly-entry="' + e.id + '">' + WF.esc(mm.name) + '</a>';
       }).join('') + '<div class="e-sub" style="margin-top:6px">点击打开地图并飞行定位到本条目的标记</div></div>' : '') +
       (related.length ? '<div class="ed-section"><h3>✨ 相关条目</h3>' +
         related.map(function (r) {
-          return '<div class="rel-row"><a data-action="wiki-rel-open" data-id="' + r.x.id + '">' + typeIcon(r.x.type) + ' ' + WF.esc(r.x.name) + '</a>' +
-            '<span class="e-sub" style="margin-left:auto;text-align:right">' + WF.esc(r.why.join(' · ')) + '</span></div>';
+          return '<div class="rel-row"><a data-action="wiki-rel-open" data-id="' + r.x.id + '">' + typeIcon(r.x.type) + ' <span data-wf-skip>' + WF.esc(r.x.name) + '</span></a>' +
+            '<span class="e-sub" style="margin-left:auto;text-align:right">' + r.why.join(' · ') + '</span></div>';
         }).join('') + '</div>' : '') +
       '<div class="ed-section"><h3>🕸️ 关系（' + rels.length + '）</h3>' +
       (rels.length ? rels.map(function (r) {
-        return '<div class="rel-row"><span class="rel-badge">' + WF.esc(r.edge.label || '关联') + '</span>' +
-          '<a data-action="wiki-rel-open" data-id="' + r.other.id + '">' + typeIcon(r.other.type) + ' ' + WF.esc(r.other.name) + '</a>' +
+        return '<div class="rel-row"><span class="rel-badge"' + (r.edge.label ? ' data-wf-skip' : '') + '>' + WF.esc(r.edge.label || '关联') + '</span>' +
+          '<a data-action="wiki-rel-open" data-id="' + r.other.id + '">' + typeIcon(r.other.type) + ' <span data-wf-skip>' + WF.esc(r.other.name) + '</span></a>' +
           '<span class="del" data-action="wiki-del-rel" data-id="' + r.edge.id + '" title="删除此关系">✕</span></div>';
       }).join('') : '<p class="e-sub" style="margin:0">暂无关系。</p>') +
       '<button class="btn small" data-action="wiki-add-rel" style="margin-top:10px">＋ 添加关系</button></div>' +
@@ -1314,7 +1396,7 @@ WF.wiki = (function () {
     if (heads.length < 3) return '';   /* 少于 3 个标题不出 TOC */
     return '<div class="entry-toc"><div class="entry-toc-title">📑 目录（' + heads.length + '）</div><div class="entry-toc-list">' +
       heads.map(function (h, i) {
-        return '<a class="toc-link' + (h.lv === 3 ? ' lv3' : '') + '" data-toc-i="' + i + '">' + WF.esc(h.text) + '</a>';
+        return '<a class="toc-link' + (h.lv === 3 ? ' lv3' : '') + '" data-wf-skip data-toc-i="' + i + '">' + WF.esc(h.text) + '</a>';
       }).join('') + '</div></div>';
   }
   /* 点击 TOC：滚动到 prose 内第 i 个标题（渲染后按同序标注锚点） */
@@ -1354,7 +1436,7 @@ WF.wiki = (function () {
     bar.className = 'entity-bar';
     bar.innerHTML = '<div class="box-label" style="margin:0 0 4px">🔍 检测到可能的未创建条目</div>' +
       suggestions.map(function (s) {
-        return '<button type="button" class="btn small entity-chip" data-entity-name="' + WF.esc(s.word) + '" title="出现 ' + s.count + ' 次">＋ ' + WF.esc(s.word) + ' <span class="e-sub">×' + s.count + '</span></button>';
+        return '<button type="button" class="btn small entity-chip" data-entity-name="' + WF.esc(s.word) + '" title="出现 ' + s.count + ' 次">＋ <span data-wf-skip>' + WF.esc(s.word) + '</span> <span class="e-sub">×' + s.count + '</span></button>';
       }).join('');
     container.appendChild(bar);
     bar.querySelectorAll('.entity-chip').forEach(function (btn) {
@@ -1475,7 +1557,7 @@ WF.wiki = (function () {
       '<div class="edit-grid">' +
       '<label>名称<input class="f-name" value="' + WF.esc(e.name) + '"></label>' +
       '<label>类型<select class="f-type">' + Array.from(new Set(WF.allTypes().map(function (t) { return t.name; }).concat(e.type || '其他'))).map(function (type) {
-        return '<option value="' + WF.esc(type) + '"' + (type === (e.type || '其他') ? ' selected' : '') + '>' + WF.esc(typeIcon(type) + ' ' + type) + '</option>';
+        return '<option value="' + WF.esc(type) + '"' + (type === (e.type || '其他') ? ' selected' : '') + (WF.isBuiltinType(type) ? '' : ' data-wf-skip') + '>' + WF.esc(typeIcon(type) + ' ' + WF.typeLabel(type)) + '</option>';
       }).join('') + '</select></label>' +
       '<label class="full">别名（用逗号分隔，正文提及别名也会自动链接）<input class="f-alias" value="' + WF.esc((e.aliases || []).join(', ')) + '" placeholder="例如：龙王, 焰鳞"></label>' +
       '<label class="full">标签（用逗号分隔）<input class="f-tags" value="' + WF.esc((e.tags || []).join(', ')) + '"></label>' +
@@ -1595,7 +1677,7 @@ WF.wiki = (function () {
           }).slice(0, 8);
           if (!cands.length) { closeAc(); return; }
           ac.innerHTML = cands.map(function (en) {
-            return '<button type="button" class="wiki-ac-item" data-name="' + WF.esc(en.name) + '">' + typeIcon(en.type) + ' ' + WF.esc(en.name) + '</button>';
+            return '<button type="button" class="wiki-ac-item" data-name="' + WF.esc(en.name) + '">' + typeIcon(en.type) + ' <span data-wf-skip>' + WF.esc(en.name) + '</span></button>';
           }).join('');
           placeAc();
           ac.style.display = 'block';
@@ -1625,7 +1707,7 @@ WF.wiki = (function () {
     ov.className = 'immersive-overlay';
     ov.innerHTML =
       '<div class="immersive-bar">' +
-      '<span class="immersive-title">📝 ' + WF.esc(nm ? nm.value : '条目') + '</span>' +
+      '<span class="immersive-title" data-wf-skip>📝 ' + WF.esc(nm ? nm.value : WF.t('条目')) + '</span>' +
       '<span class="immersive-wc" id="immersive-wc"></span>' +
       '<button class="btn small" data-action="immersive-close">✕ 退出全屏（Esc）</button>' +
       '</div>' +
@@ -1662,14 +1744,14 @@ WF.wiki = (function () {
     if (!e) return;
     const t = WF.TYPES[e.type] || WF.TYPES['其他'];
     const L = [];
-    L.push('# ' + WF.esc(e.name) + '\n');
-    L.push('> 类型：' + t.icon + ' ' + WF.esc(e.type) + '\n');
-    if (String(e.group || '').trim()) L.push('> 分组：' + WF.esc(e.group.trim()) + '\n');
-    if ((e.tags || []).length) L.push('> 标签：' + e.tags.map(function (tg) { return '#' + tg; }).join(' ') + '\n');
+    L.push('# ' + e.name + '\n');
+    L.push(WF.t('> 类型：{0} {1}', t.icon, WF.typeLabel(e.type)) + '\n');
+    if (String(e.group || '').trim()) L.push(WF.t('> 分组：{0}', e.group.trim()) + '\n');
+    if ((e.tags || []).length) L.push(WF.t('> 标签：{0}', e.tags.map(function (tg) { return '#' + tg; }).join(' ')) + '\n');
     const fk = Object.keys(e.fields || {}).filter(function (k) { return String(e.fields[k]).trim(); });
     if (fk.length) {
       L.push('');
-      fk.forEach(function (k) { L.push('- **' + k + '**：' + e.fields[k]); });
+      fk.forEach(function (k) { L.push(WF.t('- **{0}**：{1}', WF.fieldLabel(e.type, k), e.fields[k])); });
     }
     const history = currencyHistoryMarkdown(e, eventIndex(await loadEntries(true)));
     if (history) L.push('\n' + history + '\n');
@@ -1773,13 +1855,13 @@ WF.wiki = (function () {
     const maxN = Math.max.apply(null, Object.values(byType));
     let html = '<table class="field-table" style="width:100%">' +
       '<tr><td>条目总数</td><td><b>' + entries.length + '</b></td></tr>' +
-      '<tr><td>正文总字数</td><td><b>' + totalChars.toLocaleString() + '</b> 字</td></tr>' +
+      '<tr><td>正文总字数</td><td><b>' + totalChars.toLocaleString(WF.locale()) + '</b> 字</td></tr>' +
       '<tr><td>收藏 / 有封面 / 有双链</td><td>' + favCount + ' / ' + coverCount + ' / ' + linkedCount + '</td></tr>' +
       '</table>' +
       '<div class="box-label" style="margin:14px 0 8px">按类型分布</div>' +
       Object.keys(byType).sort(function (a, b) { return byType[b] - byType[a]; }).map(function (tp) {
         return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">' +
-          '<span style="width:110px;flex:none">' + WF.esc(typeIcon(tp)) + ' ' + WF.esc(tp) + '</span>' +
+          '<span style="width:110px;flex:none">' + WF.esc(typeIcon(tp)) + ' ' + WF.typeLabelHtml(tp) + '</span>' +
           '<span style="flex:1;height:10px;background:var(--panel2);border-radius:5px;overflow:hidden">' +
           '<span style="display:block;height:100%;width:' + Math.round(byType[tp] / maxN * 100) + '%;background:' + typeColor(tp) + '"></span></span>' +
           '<span class="e-sub" style="width:36px;text-align:right">' + WF.fmtN(byType[tp]) + '</span></div>';
@@ -1789,12 +1871,12 @@ WF.wiki = (function () {
     if (top5.length) {
       html += '<div class="box-label" style="margin:14px 0 8px">📝 正文最大 TOP5</div>';
       top5.forEach(function (e) {
-        html += '<div style="display:flex;gap:8px;align-items:center;padding:3px 0;font-size:13px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + WF.esc(typeIcon(e.type)) + ' ' + WF.esc(e.name) + '</span><span class="e-sub">' + WF.fmtN((e.body || '').replace(/\s/g, '').length) + ' 字</span></div>';
+        html += '<div style="display:flex;gap:8px;align-items:center;padding:3px 0;font-size:13px"><span data-wf-skip style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + WF.esc(typeIcon(e.type)) + ' ' + WF.esc(e.name) + '</span><span class="e-sub">' + WF.fmtN((e.body || '').replace(/\s/g, '').length) + ' 字</span></div>';
       });
     }
     if (topTags.length) {
       html += '<div class="box-label" style="margin:14px 0 8px">标签 TOP10</div>' +
-        topTags.map(function (tg) { return '<span class="tag" style="margin:0 6px 6px 0"># ' + WF.esc(tg) + ' ×' + tagCounts[tg] + '</span>'; }).join('');
+        topTags.map(function (tg) { return '<span class="tag" style="margin:0 6px 6px 0"># <span data-wf-skip>' + WF.esc(tg) + '</span> ×' + tagCounts[tg] + '</span>'; }).join('');
     }
     const actCsv = await WF.actionDialog('📊 条目统计', html, [
       { label: '📄 导出统计 CSV', value: 'csv', kind: 'primary' },
@@ -1809,8 +1891,8 @@ WF.wiki = (function () {
     if (actCsv === 'tpl-exp') {
       const list224 = await WF.db.customTypeList(WF.app.worldId);
       if (!list224.length) { WF.toast('当前世界还没有自定义类型', 'warn'); return; }
-      WF.download('自定义类型模板.json', JSON.stringify({ format: 'worldforge-tpl', types: list224 }, null, 2), 'application/json');
-      WF.toast('已导出 ' + list224.length + ' 个自定义类型', 'ok');
+      WF.download(WF.t('自定义类型模板.json'), JSON.stringify({ format: 'worldforge-tpl', types: list224 }, null, 2), 'application/json');
+      WF.toast(WF.t('已导出 {0} 个自定义类型', list224.length), 'ok');
       return;
     }
     if (actCsv === 'tpl-imp') {
@@ -1875,13 +1957,13 @@ WF.wiki = (function () {
     }
     /* O-70 统计导出 CSV */
     if (actCsv === 'csv') {
-      const rows2 = [['类型', '数量'], ['总条目', entries.length], ['总字数', totalChars], ['收藏', favCount], ['含双链', linkedCount], ['有封面', coverCount], ['']];
+      const rows2 = [[WF.t('类型'), WF.t('数量')], [WF.t('总条目'), entries.length], [WF.t('总字数'), totalChars], [WF.t('收藏'), favCount], [WF.t('含双链'), linkedCount], [WF.t('有封面'), coverCount], ['']];
       Object.keys(byType).forEach(function (tp) { rows2.push([tp, byType[tp]]); });
       rows2.push(['']);
-      rows2.push(['标签', '数量']);
+      rows2.push([WF.t('标签'), WF.t('数量')]);
       Object.keys(tagCounts).forEach(function (tg) { rows2.push([tg, tagCounts[tg]]); });
       const csv = '\ufeff' + rows2.map(function (r2) { return r2.map(function (c2) { return '"' + String(c2).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
-      WF.download('条目统计.csv', csv, 'text/csv');
+      WF.download(WF.t('条目统计.csv'), csv, 'text/csv');
     }
   });
 
@@ -1890,15 +1972,18 @@ WF.wiki = (function () {
     renderList();
   });
 
-  const searchDebounced = WF.debounce(function (val) {
-    filter.q = val;
-    listLimit = 150;
+  const searchDebounced = WF.debounce(function (worldId, value) {
+    if (worldId !== wid() || value !== filter.q) return;
     /* O-128 页面不可见时暂存渲染，可见后执行 */
     if (document.hidden) { pendingRender = true; return; }
     renderList();
   }, 180);
-  WF.role('wiki-search', function (el) {
-    searchDebounced(el.value);
+  WF.role('wiki-search', function (el, event) {
+    filter.q = el.value;
+    listLimit = 150; savedScrollTop = 0;
+    ++listRenderSeq;
+    if (event && event.isComposing) return;
+    searchDebounced(wid(), filter.q);
   });
 
   WF.action('wiki-back-list', function () {
@@ -2233,7 +2318,7 @@ WF.wiki = (function () {
         '<span class="e-sub">' + h.body.replace(/\s/g, '').length + ' 字 · ' + goneH + ' 行已不在当前版</span>' +
         '<span style="flex:1"></span>' +
         '<button class="btn small primary" data-hist-i="' + i + '">↩️ 恢复此版本</button></div>' +
-        '<div class="e-sub" style="margin-top:4px;max-height:52px;overflow:hidden;line-height:1.6">' + WF.esc(h.body.replace(/\s+/g, ' ').trim().slice(0, 120)) + '…</div></div>';
+        '<div class="e-sub" data-wf-skip style="margin-top:4px;max-height:52px;overflow:hidden;line-height:1.6">' + WF.esc(h.body.replace(/\s+/g, ' ').trim().slice(0, 120)) + '…</div></div>';
     }).join('');
     WF.actionDialog('🕘 「' + e.name + '」正文历史', '<p class="e-sub">保留最近 5 份改动前的正文。恢复前会把当前版本存回历史，可随时再撤销。</p>' + rows,
       [{ label: '关闭', value: null, kind: 'ghost' }]);
@@ -2511,7 +2596,7 @@ WF.wiki = (function () {
     if (!cfg || !cfg.baseUrl || !cfg.apiKey) { WF.toast('请先在设置里配置云端 API（⚙️ 设置 → ☁️ 云端 API 分析）', 'warn'); return null; }
     const body = String(e.body || '').slice(0, 3000);
     const fields = Object.keys(e.fields || {}).filter(function (k) { return String(e.fields[k] || '').trim(); })
-      .map(function (k) { return k + '：' + String(e.fields[k]).slice(0, 60); }).slice(0, 8).join('；');
+      .map(function (k) { return (WF.lang === 'zh' ? k + '：' : WF.fieldLabel(e.type, k) + ': ') + String(e.fields[k]).slice(0, 60); }).slice(0, 8).join(WF.lang === 'zh' ? '；' : '; ');
     const messages = [
       { role: 'system', content: system },
       { role: 'user', content: userPrompt(e.name, e.type || '其他', fields, body) }
@@ -2556,13 +2641,30 @@ WF.wiki = (function () {
     }
   }
 
+  /* 英文界面：给模型的提示词换成英文（条目类型、字段名也换成英文） */
+  const WIKI_PROMPTS = {
+    expandSys: 'You are an experienced writer of worldbuilding settings and fiction. Output Markdown body text only: no explanation, no preamble, no code fences. Keep the style consistent with the existing content and never contradict the existing setting.',
+    expandUser: function (name, type, fields, body) {
+      return 'Continue and expand the body of the worldbuilding entry "' + name + '" (type: ' + type + (fields ? ', ' + fields : '') + '). Requirements:\n' +
+        '1. Continue the setting and tone of the existing body;\n' +
+        '2. Write 300 to 500 words covering detail, conflict, secrets and relationships with others;\n' +
+        '3. Output only the new body text (you may use ## subheadings).\n\n[EXISTING BODY]\n' + (body || '(none yet; write about 400 words freely from the name and type)');
+    },
+    polishSys: 'You are an experienced editor. Polish the given worldbuilding text: fix awkward wording and make it more vivid and literary, while keeping every fact, name and setting strictly unchanged and the length close to the original. Output the Markdown body only, with no explanation or code fences.',
+    polishUser: function (name, type, body) {
+      return 'Polish the body of the worldbuilding entry "' + name + '" (type: ' + type + '):\n\n' + body;
+    },
+    checkSys: 'Output only a JSON array. Task: find setting problems in [WORLD MATERIAL] where things contradict each other: timeline conflicts, or ages, numbers and place names that do not match. Each element is {"issue":"description of the contradiction","entries":["entry A","entry B"]}. Output [] when there are no contradictions. Do not report differences in writing style, only hard contradictions.'
+  };
+
   WF.action('wiki-ai-expand', async function () {
     if (!sel) return;
     const e = await WF.db.get('entries', sel);
     if (!e) return;
     const out = await aiCompose(e,
-      '你是资深世界观与小说设定作家。直接输出 Markdown 正文，不要任何解释、前言或代码块围栏。风格与已有内容保持一致，不得与已有设定矛盾。',
+      WF.lang === 'zh' ? '你是资深世界观与小说设定作家。直接输出 Markdown 正文，不要任何解释、前言或代码块围栏。风格与已有内容保持一致，不得与已有设定矛盾。' : WIKI_PROMPTS.expandSys,
       function (name, type, fields, body) {
+        if (WF.lang !== 'zh') return WIKI_PROMPTS.expandUser(name, WF.typeLabel(type), fields, body);
         return '请为世界观条目「' + name + '」（类型：' + type + (fields ? '；' + fields : '') + '）续写与扩写正文。要求：\n' +
           '1. 延续已有正文的设定与口吻；\n' +
           '2. 从细节、冲突、秘密、与他人的关系等角度展开 300-500 字；\n' +
@@ -2583,8 +2685,9 @@ WF.wiki = (function () {
     if (!e) return;
     if (!String(e.body || '').trim()) { WF.toast('正文是空的，先写点内容再润色（或用 AI 扩写）', 'warn'); return; }
     const out = await aiCompose(e,
-      '你是资深中文编辑。对给定世界观设定文本做润色：修正语病、增强画面感与文学性，严格保留全部事实、名称与设定，长度与原文相近。直接输出 Markdown 正文，不要任何解释或代码块围栏。',
+      WF.lang === 'zh' ? '你是资深中文编辑。对给定世界观设定文本做润色：修正语病、增强画面感与文学性，严格保留全部事实、名称与设定，长度与原文相近。直接输出 Markdown 正文，不要任何解释或代码块围栏。' : WIKI_PROMPTS.polishSys,
       function (name, type, fields, body) {
+        if (WF.lang !== 'zh') return WIKI_PROMPTS.polishUser(name, WF.typeLabel(type), body);
         return '请润色世界观条目「' + name + '」（类型：' + type + '）的正文：\n\n' + body;
       });
     if (!out) return;
@@ -2769,8 +2872,8 @@ WF.wiki = (function () {
       walk(p.id);
       const label = typeIcon(p.type) + ' ' + (p.name || '未命名');
       const inner = kids.map(function (k) { return renderNode(k, depth + 1); }).join('');
-      if (!kids.length) return '<div class="ptree-leaf" style="padding-left:' + (depth * 18 + 8) + 'px"><a data-action="wiki-rel-open" data-id="' + p.id + '">' + WF.esc(label) + '</a></div>';
-      return '<details class="ptree-node"' + (depth < 2 ? ' open' : '') + '><summary style="padding-left:' + (depth * 18 + 4) + 'px"><a data-action="wiki-rel-open" data-id="' + p.id + '">' + WF.esc(label) + '</a><span class="e-sub">（下辖 ' + count + '）</span></summary>' + inner + '</details>';
+      if (!kids.length) return '<div class="ptree-leaf" style="padding-left:' + (depth * 18 + 8) + 'px"><a data-wf-skip data-action="wiki-rel-open" data-id="' + p.id + '">' + WF.esc(label) + '</a></div>';
+      return '<details class="ptree-node"' + (depth < 2 ? ' open' : '') + '><summary style="padding-left:' + (depth * 18 + 4) + 'px"><a data-wf-skip data-action="wiki-rel-open" data-id="' + p.id + '">' + WF.esc(label) + '</a><span class="e-sub">（下辖 ' + count + '）</span></summary>' + inner + '</details>';
     };
     const roots = pool.filter(function (p) { return !parentOf[p.id]; });
     const treeHtml = roots.map(function (r) { return renderNode(r, 0); }).join('') ||
@@ -2815,8 +2918,8 @@ WF.wiki = (function () {
     for (let bi = 0; bi < blocks.length; bi++) {
       try {
         const data = await WF.fileimport.cloudRequest(cfg, [
-          { role: 'system', content: '只输出 JSON 数组。任务：找出【世界资料】中互相矛盾、时间线冲突、年龄/数值/地名对不上的设定问题。每个元素 {"issue":"矛盾描述","entries":["条目A","条目B"]}。没有发现矛盾就输出 []。不要报文风问题，只报硬性矛盾。' },
-          { role: 'user', content: '【世界资料】\n' + blocks[bi].text }
+          { role: 'system', content: WF.lang === 'zh' ? '只输出 JSON 数组。任务：找出【世界资料】中互相矛盾、时间线冲突、年龄/数值/地名对不上的设定问题。每个元素 {"issue":"矛盾描述","entries":["条目A","条目B"]}。没有发现矛盾就输出 []。不要报文风问题，只报硬性矛盾。' : WIKI_PROMPTS.checkSys },
+          { role: 'user', content: WF.lang === 'zh' ? '【世界资料】\n' + blocks[bi].text : '[WORLD MATERIAL]\n' + blocks[bi].text }
         ], function (m) { WF.progress.show((m || '检查中') + ' · 第 ' + (bi + 1) + '/' + blocks.length + ' 段', { cancel: WF.fileimport.cloudCancel }); }, 90000, 1000);
         let c = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
         if (Array.isArray(c)) c = c.map(function (p) { return p && p.text || ''; }).join('');
@@ -2859,7 +2962,7 @@ WF.wiki = (function () {
     await WF.actionDialog('🧪 一致性体检：发现 ' + issues.length + ' 个疑点',
       coverage + '<div style="max-height:46vh;overflow:auto">' + issues.slice(0, 20).map(function (x) {
         return '<div class="fs-row"><div style="flex:1;min-width:0"><div class="e-name">⚠️ ' + WF.esc(String(x.issue).slice(0, 180)) + '</div>' +
-          (Array.isArray(x.entries) && x.entries.length ? '<div class="e-sub">相关条目：' + WF.esc(x.entries.join('、').slice(0, 100)) + '</div>' : '') + '</div></div>';
+          (Array.isArray(x.entries) && x.entries.length ? '<div class="e-sub">相关条目：<span data-wf-skip>' + WF.esc(x.entries.join('、').slice(0, 100)) + '</span></div>' : '') + '</div></div>';
       }).join('') + '</div><p class="e-sub">AI 仅提示疑点，最终判断请结合原文；文风差异不计入。</p>',
       [{ label: '关闭', value: null, kind: 'primary' }]);
   });
@@ -2926,7 +3029,7 @@ WF.wiki = (function () {
     }
     const joined = names.join('\n');
     const act = await WF.actionDialog('🎲 「' + e.name + '」风格的名字',
-      '<div class="ai-suggest-prose" style="max-height:44vh;overflow:auto;white-space:pre-line;font-size:14px;line-height:1.9">' + WF.esc(joined) + '</div>' +
+      '<div class="ai-suggest-prose" data-wf-skip style="max-height:44vh;overflow:auto;white-space:pre-line;font-size:14px;line-height:1.9">' + WF.esc(joined) + '</div>' +
       '<p class="e-sub" style="margin-top:8px">音节取自本条目词表中的词条（' + pool.length + ' 个音节池）。</p>',
       [
         { label: '📋 复制全部', value: 'copy', kind: 'primary' },
@@ -2955,7 +3058,7 @@ WF.wiki = (function () {
       svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + p[0].toFixed(1) + '" y2="' + p[1].toFixed(1) + '" stroke="rgba(124,108,255,.2)"/>';
       const lp = pt(i, 1.22);
       const anchor = Math.abs(lp[0] - cx) < 14 ? 'middle' : (lp[0] > cx ? 'start' : 'end');
-      svg += '<text x="' + lp[0].toFixed(1) + '" y="' + (lp[1] + 4).toFixed(1) + '" text-anchor="' + anchor + '" font-size="11" fill="currentColor" opacity=".75">' + WF.esc(nm) + '</text>';
+      svg += '<text data-wf-skip x="' + lp[0].toFixed(1) + '" y="' + (lp[1] + 4).toFixed(1) + '" text-anchor="' + anchor + '" font-size="11" fill="currentColor" opacity=".75">' + WF.esc(nm) + '</text>';
     });
     const clip = function (v) { return Math.max(0, Math.min(100, Number(v) || 0)); };
     [[va, colorA], [vb, colorB]].forEach(function (pair) {
@@ -2990,12 +3093,12 @@ WF.wiki = (function () {
     const svg = buildRadarPkSvg(axes, va, vb, typeColor(A.type), typeColor(B.type));
     const sumA = va.reduce(function (s2, v) { return s2 + v; }, 0);
     const sumB = vb.reduce(function (s2, v) { return s2 + v; }, 0);
-    const verdict = sumA === sumB ? '🤝 势均力敌！' : (sumA > sumB ? '🏆 ' + WF.esc(A.name) + ' 综合占优' : '🏆 ' + WF.esc(B.name) + ' 综合占优');
-    const act = await WF.actionDialog('⚔️ 属性 PK：' + A.name + ' vs ' + B.name,
+    const verdict = sumA === sumB ? WF.t('🤝 势均力敌！') : WF.t('🏆 {0} 综合占优', WF.esc(sumA > sumB ? A.name : B.name));
+    const act = await WF.actionDialog(WF.t('⚔️ 属性 PK：{0} vs {1}', A.name, B.name),
       '<div style="display:flex;justify-content:center">' + svg + '</div>' +
       '<div style="display:flex;justify-content:space-around;font-size:13px;margin:6px 0;flex-wrap:wrap">' +
-      '<span style="color:' + typeColor(A.type) + '">■ ' + WF.esc(A.name) + ' · 总分 ' + sumA + '</span>' +
-      '<span style="color:' + typeColor(B.type) + '">■ ' + WF.esc(B.name) + ' · 总分 ' + sumB + '</span></div>' +
+      '<span style="color:' + typeColor(A.type) + '">' + WF.t('■ {0} · 总分 {1}', WF.esc(A.name), sumA) + '</span>' +
+      '<span style="color:' + typeColor(B.type) + '">' + WF.t('■ {0} · 总分 {1}', WF.esc(B.name), sumB) + '</span></div>' +
       '<p style="text-align:center;font-weight:700;margin:6px 0">' + verdict + '</p>' +
       '<p class="e-sub" style="text-align:center">应战者缺少的维度按 0 计。参战条目先在 ⋯ 菜单「能力雷达」里配好维度。</p>',
       [
@@ -3009,7 +3112,7 @@ WF.wiki = (function () {
       g.fillStyle = '#12131a'; g.fillRect(0, 0, 760, 720);
       g.textAlign = 'center';
       g.fillStyle = '#e7ecf7';
-      g.font = 'bold 28px sans-serif'; g.fillText('⚔️ 属性 PK', 380, 52);
+      g.font = 'bold 28px sans-serif'; g.fillText(WF.t('⚔️ 属性 PK'), 380, 52);
       g.font = '16px sans-serif'; g.fillStyle = '#b9aeff';
       g.fillText(A.name + ' vs ' + B.name, 380, 84);
       /* 雷达（与 buildRadarPkSvg 同几何） */
@@ -3042,14 +3145,14 @@ WF.wiki = (function () {
         g.globalAlpha = 1; g.strokeStyle = pair[1]; g.lineWidth = 3; g.stroke(); g.lineWidth = 1;
       });
       g.font = 'bold 15px sans-serif';
-      g.fillStyle = typeColor(A.type); g.fillText('■ ' + A.name + ' · 总分 ' + sumA, 380, 596);
-      g.fillStyle = typeColor(B.type); g.fillText('■ ' + B.name + ' · 总分 ' + sumB, 380, 624);
+      g.fillStyle = typeColor(A.type);       g.fillText(WF.t('■ {0} · 总分 {1}', A.name, sumA), 380, 596);
+      g.fillStyle = typeColor(B.type);       g.fillText(WF.t('■ {0} · 总分 {1}', B.name, sumB), 380, 624);
       g.fillStyle = '#e8a53a'; g.font = 'bold 17px sans-serif';
-      g.fillText(sumA === sumB ? '🤝 势均力敌！' : '🏆 ' + (sumA > sumB ? A.name : B.name) + ' 综合占优', 380, 662);
+      g.fillText(sumA === sumB ? WF.t('🤝 势均力敌！') : WF.t('🏆 {0} 综合占优', sumA > sumB ? A.name : B.name), 380, 662);
       g.fillStyle = '#8b90a5'; g.font = '12px sans-serif';
-      g.fillText('世界锻造 WorldForge · 缺失维度按 0 计', 380, 696);
+      g.fillText(WF.t('世界锻造 WorldForge · 缺失维度按 0 计'), 380, 696);
       cv.toBlob(function (blob) {
-        if (blob) WF.download('属性PK_' + A.name + '_vs_' + B.name + '.png', blob);
+        if (blob) WF.download(WF.t('属性PK_{0}_vs_{1}.png', A.name, B.name), blob);
         WF.toast('🖼️ 分享图已保存', 'ok');
       }, 'image/png');
     }

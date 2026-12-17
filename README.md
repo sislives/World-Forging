@@ -24,6 +24,19 @@ Windows 版未做代码签名，首次运行时系统可能弹出安全提示。
 - 云端 AI 为可选功能，需要自行填写服务地址、模型和 API Key。API 设置在设备本地保存；调用时会向所配置的服务商发送必要的认证信息、提示词及所选上下文。请只填写自己信任的 HTTPS 服务地址。
 - 可选的设备端 AI 会联网获取 Transformers.js、运行时文件及所选模型。源码和安装包不捆绑模型权重，下载地址及镜像可能受网络条件影响；模型下载和使用须遵守相应模型条款。普通资料编辑不要求启用 AI。
 
+## 界面语言 / Interface language
+
+在 **设置 → 语言** 中选择 **中文 / English / 跟随系统**。切换后页面会重新载入；已保存的世界数据不会被转换或重写。自动模式优先采用系统语言列表中的中文或英文，均不匹配时使用英文。
+
+Choose **Chinese / English / Follow system** under **Settings → Language**. Changing the language reloads the interface without rewriting saved worlds. Automatic mode follows the first supported language in the system preferences and falls back to English.
+
+- 英文模式提供英文界面、新建条目模板、灵感工坊词库、新建历法、示例世界与 AI 提示词；导出的文稿及分享页界面标签使用导出时的语言。
+- 已有条目正文、名称、标签、自定义类型与字段、历法名称不会自动翻译。中文世界切换到英文界面后仍保留中文内容。
+- 英文规则分析主要支持 Markdown 标题、字段名与关键词，不等同于完整的自然语言实体识别。内置小型本地模型偏重中文，英文质量未作保证；云端 AI 质量取决于用户配置的服务与模型。
+- English mode includes interface labels, new entry templates, Studio word banks, new calendars, sample content and AI prompts. Existing world content is not translated. English rule-based import uses headings, fields and keywords; the small on-device models are Chinese-oriented and their English output quality is not guaranteed.
+
+开发者可在 `www/js/i18n-en.js` 中补充英文词条；`@content` 保存随语言切换的新建内容。用户内容应显式标注为不参与界面翻译，不能用词库替换用户数据。
+
 ## 手机升级与旧数据
 
 Android 应用标识保留为 `com.worldforge.app`。已有安装应使用**相同应用标识、同一签名身份和符合 Android 升级规则的 versionCode**覆盖更新；不要为了安装而卸载旧版、清除应用数据或更换签名。源码的 `versionName` 与设备已有版本的显示名称不能代替 `versionCode` 判断升级条件。

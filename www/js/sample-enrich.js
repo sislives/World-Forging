@@ -1,6 +1,8 @@
 /* ============ 示例世界丰富化：首次加载时注入深度内容 ============ */
 (function () {
-  const RICH_ENTRIES = [
+  /* 英文界面：示例世界换成英文内容（名称、条目、关系一一对应） */
+  const EN_SAMPLE = (typeof WF !== 'undefined' && WF.lang !== 'zh' && window.WF_I18N && WF_I18N.en && WF_I18N.en['@content'] && WF_I18N.en['@content'].sample) || null;
+  const RICH_ENTRIES = EN_SAMPLE ? EN_SAMPLE.entries : [
   {
     "name": "艾莉娅·晨风",
     "type": "角色",
@@ -210,7 +212,9 @@
     "body": "## 经过\n大灾变引发的魔力风暴席卷了龙脊山脉西麓的精灵聚居地。森林燃烧了七天七夜。\n\n## 影响\n数十万精灵流离失所。银月哨卫几乎全军覆没，只有月影等少数人幸存。"
   }
 ];
-  const RICH_RELS = [["艾莉娅·晨风","埃德温·黑帆","师徒(已反目)"],["艾莉娅·晨风","凯恩·石拳","忘年之交"],["艾莉娅·晨风","月影","战友"],["艾莉娅·晨风","索伦·星语","情报交换"],["艾莉娅·晨风","秘银商会","调查对象"],["艾莉娅·晨风","晨风港","出生地"],["埃德温·黑帆","秘银商会","幕后操控者"],["凯恩·石拳","艾莉娅晨风","挚友"],["月影","迷雾森林","栖息地"],["索伦·星语","星语塔","居住地"],["索伦·星语","星语者的星图","持有者"],["艾莉娅·晨风","晨风罗盘","持有者"],["秘银商会","秘银矿坑","控制者"]];
+  /* 示例世界的名字以「示例」或 Sample 开头 */
+  function isSampleName(name) { return /^(示例|Sample\b)/.test(String(name || '')); }
+  const RICH_RELS = EN_SAMPLE ? EN_SAMPLE.rels : [["艾莉娅·晨风","埃德温·黑帆","师徒(已反目)"],["艾莉娅·晨风","凯恩·石拳","忘年之交"],["艾莉娅·晨风","月影","战友"],["艾莉娅·晨风","索伦·星语","情报交换"],["艾莉娅·晨风","秘银商会","调查对象"],["艾莉娅·晨风","晨风港","出生地"],["埃德温·黑帆","秘银商会","幕后操控者"],["凯恩·石拳","艾莉娅晨风","挚友"],["月影","迷雾森林","栖息地"],["索伦·星语","星语塔","居住地"],["索伦·星语","星语者的星图","持有者"],["艾莉娅·晨风","晨风罗盘","持有者"],["秘银商会","秘银矿坑","控制者"]];
 
   /* 在应用初始化后检查并注入 */
   document.addEventListener('DOMContentLoaded', function () {
@@ -222,7 +226,7 @@
         try {
           const allWorlds = await WF.db.all('worlds');
           for (const w2 of allWorlds) {
-            if (/^示例/.test(w2.name || '')) continue;
+            if (!isSampleName(w2.name)) continue;
             const es = (await WF.db.all('entries')).filter(e => e.worldId === w2.id);
             const victims = [];
             es.forEach(e => {
@@ -240,7 +244,7 @@
         if (!wid) return;
         /* 注入门禁：仅内置示例世界做示例内容兜底——绝不触碰用户自建世界 */
         const curW = await WF.db.get('worlds', wid);
-        if (!curW || !/^示例/.test(curW.name || '')) return;
+        if (!curW || !isSampleName(curW.name)) return;
         const entries = await WF.db.all('entries');
         const worldEntries = entries.filter(e => e.worldId === wid);
         if (worldEntries.length >= 20) return; /* 已丰富，跳过 */

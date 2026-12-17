@@ -32,7 +32,20 @@ function isNonGeoName(n) { return WFAnalyze.isNonGeoName(n); }
 
 
   /* ---------- AI 语义分析（Transformers.js） ---------- */
-  var _aiPipeline = null;
+  /* 提示词。英文界面用英文提示词，模型据此输出英文条目；类型仍由 typeMap 换成内置类型 */
+  var PR = (typeof WF !== 'undefined' && WF.lang && WF.lang !== 'zh') ? {
+    cloudSys: 'Output only a JSON array. Extract the characters, places, organizations, items, events, languages, religions, power systems, professions and other proper names and system settings that appear in the text. Each element has name, type, body and tags. type must be one of: character, place, faction, item, event, language, religion, magic, knowledge, profession, currency, nature, species, civilization, society, other. Keep body under 60 words with only the core facts. If the entity has a clear relationship to another entity, add a relations array of up to 3 items shaped {"target":"other name","label":"short phrase such as enemies / master and apprentice / part of / father and son"}. Leave relations out when unsure. Return an empty array only when there is nothing to extract.',
+    cloudUser: function (chunk) { return 'Extract the entities from this text:\n' + chunk; },
+    testSys: 'Output only a JSON array.',
+    testUser: 'Connection test. Output [{"name":"test entry","type":"other","body":"connection ok"}]',
+    localSys: 'You are an assistant that analyzes worldbuilding settings. Output only one JSON array: no other text, no explanation, no code fences.',
+    localUser: function (seg) {
+      return 'Extract the real world entities from the text below and classify them. The type must be one of: character, place, faction, item, event, religion, power system, language, other. ' +
+        'Headings and document structure (such as "Chapter One", "Chronicle", "Overview", "Timeline", "1.3 Peoples and Languages", "II. Chronicle") are not world entities: never output an entry for them. Extract only characters, places, organizations, items and events that have real descriptive content. ' +
+        'Output a JSON array whose elements look like {"name":"name","type":"type","body":"description under 40 words","tags":["tag"]}.\n\nText:\n' + seg;
+    }
+  } : null;
+
   var _aiLoading = false;
 
   /* AI 引擎（transformers.js）的多 CDN 加载链 */
@@ -248,7 +261,7 @@ function isNonGeoName(n) { return WFAnalyze.isNonGeoName(n); }
       };
       Promise.all([WF.db.metaGet('aiModelHost').catch(function () { return null; }), getModelConfig().catch(function () { return null; })]).then(function (rs) {
         var c = rs[0], cfg2 = rs[1];
-        w.postMessage({ cmd: 'init', modelId: modelId, cachedHost: (c && c.host) || '', webgpu: webgpuOverride !== undefined ? !!webgpuOverride : !!(cfg2 && cfg2.webgpu) });
+        w.postMessage({ cmd: 'init', modelId: modelId, lang: WF.lang, cachedHost: (c && c.host) || '', webgpu: webgpuOverride !== undefined ? !!webgpuOverride : !!(cfg2 && cfg2.webgpu) });
       });
     });
   }
@@ -477,8 +490,8 @@ function isNonGeoName(n) { return WFAnalyze.isNonGeoName(n); }
         var ci = nextIdx++;
         if (ci >= chunks.length) return;
         var messages = [
-          { role: 'system', content: '只输出 JSON 数组，提取文本中出现的人物、地点、组织、物品、事件、语言、信仰、力量体系、职业等专名与体系设定。每个元素包含 name、type、body、tags。type 使用 character、place、faction、item、event、language、religion、magic、knowledge、profession、currency、nature、species、civilization、society 或 other。body 控制在 60 字以内，只写核心信息，不要长篇展开。若该实体与其他实体有明确关系，给元素加 relations 数组，每项 {"target":"对方名称","label":"关系短语如 敌对/师徒/隶属/父子"}，最多 3 项，不确定就省略。没有可提取内容时才返回空数组。' },
-          { role: 'user', content: '请从以下文本提取实体：\n' + chunks[ci] }
+          { role: 'system', content: PR ? PR.cloudSys : '只输出 JSON 数组，提取文本中出现的人物、地点、组织、物品、事件、语言、信仰、力量体系、职业等专名与体系设定。每个元素包含 name、type、body、tags。type 使用 character、place、faction、item、event、language、religion、magic、knowledge、profession、currency、nature、species、civilization、society 或 other。body 控制在 60 字以内，只写核心信息，不要长篇展开。若该实体与其他实体有明确关系，给元素加 relations 数组，每项 {"target":"对方名称","label":"关系短语如 敌对/师徒/隶属/父子"}，最多 3 项，不确定就省略。没有可提取内容时才返回空数组。' },
+          { role: 'user', content: PR ? PR.cloudUser(chunks[ci]) : '请从以下文本提取实体：\n' + chunks[ci] }
         ];
         var lastErr = null;
         for (var attempt = 0; attempt < 2 && !canceled; attempt++) {
@@ -513,8 +526,8 @@ function isNonGeoName(n) { return WFAnalyze.isNonGeoName(n); }
   }
   async function cloudTestConfig(cfg, onProgress) {
     var data = await cloudRequest(cfg, [
-      { role: 'system', content: '只输出 JSON 数组。' },
-      { role: 'user', content: '测试连接。请输出 [{"name":"测试条目","type":"其他","body":"连接正常"}]' }
+      { role: 'system', content: PR ? PR.testSys : '只输出 JSON 数组。' },
+      { role: 'user', content: PR ? PR.testUser : '测试连接。请输出 [{"name":"测试条目","type":"其他","body":"连接正常"}]' }
     ], onProgress, 45000, 256);
     cloudContent(data);
     return true;
@@ -578,8 +591,8 @@ function isNonGeoName(n) { return WFAnalyze.isNonGeoName(n); }
 
       /* 用 messages 格式触发 Instruct 模型的 ChatML 模板（裸文本 prompt 会导致输出失控） */
       var messages = [
-        { role: 'system', content: '你是世界观设定分析助手。你只输出一个 JSON 数组，不输出任何其他文字、解释或代码块标记。' },
-        { role: 'user', content: '从下面的文本中提取真实的世界实体并分类。类型只能是：角色、地点、阵营、物品、事件、信仰、力量体系、语言、其他。注意：文本中的章节标题、目录结构（如"第一章""编年史""总览""大事记""1.3 种族与语言""二、编年史"这类）不是世界实体，绝对不要为它们输出条目；只提取有实际内容描述的人物、地点、组织、物品与事件。' +
+        { role: 'system', content: PR ? PR.localSys : '你是世界观设定分析助手。你只输出一个 JSON 数组，不输出任何其他文字、解释或代码块标记。' },
+        { role: 'user', content: PR ? PR.localUser(segments[si]) : '从下面的文本中提取真实的世界实体并分类。类型只能是：角色、地点、阵营、物品、事件、信仰、力量体系、语言、其他。注意：文本中的章节标题、目录结构（如"第一章""编年史""总览""大事记""1.3 种族与语言""二、编年史"这类）不是世界实体，绝对不要为它们输出条目；只提取有实际内容描述的人物、地点、组织、物品与事件。' +
           '输出 JSON 数组，每个元素形如 {"name":"名称","type":"类型","body":"40字以内描述","tags":["标签"]}。\n\n文本：\n' + segments[si] }
       ];
 
@@ -1057,7 +1070,7 @@ function isNonGeoName(n) { return WFAnalyze.isNonGeoName(n); }
     /* WebGPU 偏好持久化（本地模型推理加速开关） */
     try { var cfgNow = await getModelConfig(); cfgNow.webgpu = !!res.webgpu; await setModelConfig(cfgNow); } catch (e) { /* ignore */ }
     if (res.method !== 'none' && res.method !== 'cloud' && !res.webgpu && window.navigator && !navigator.gpu) {
-      WF.toast('当前浏览器不支持 WebGPU，本地模型将使用 CPU 模式（较慢）——建议改用「云端 API 分析」', 'warn');
+      WF.toast('当前浏览器不支持 WebGPU，本地模型将使用 CPU 模式（较慢）；也可以改用云端 API 分析', 'warn');
     }
 
     /* 如果选新建世界，先创建 */
